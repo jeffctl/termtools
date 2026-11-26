@@ -1,0 +1,1367 @@
+<!DOCTYPE html>
+<!-- Paste Diff v1.1, 2026-11-25. One file. It runs offline, sends nothing and stores nothing. -->
+<html lang="en" translate="no">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Paste Diff</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #f4f5f7; --panel: #ffffff; --field: #ffffff; --line: #d0d5db; --row-line: #e7eaee;
+  --text: #1f2328; --muted: #5b6470; --head: #f0f2f4; --none: #f7f8f9;
+  --accent: #1f4e79; --accent-hover: #173b5c; --accent-text: #ffffff; --focus: #1f4e79;
+  --del-tint: #fdecec; --del-mark: #f4b4b4; --del-word: #8a1f1f;
+  --ins-tint: #e8f5ea; --ins-mark: #a3dbb0; --ins-word: #1b5e2f;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1c1f23; --panel: #24282d; --field: #1c1f23; --line: #3b424a; --row-line: #2f353c;
+    --text: #d7dbe0; --muted: #98a1ab; --head: #2b3036; --none: #21252a;
+    --accent: #3d6d9e; --accent-hover: #4a7db0; --accent-text: #ffffff; --focus: #7fb0e0;
+    --del-tint: #3a2427; --del-mark: #70323a; --del-word: #f0a8a8;
+    --ins-tint: #20352a; --ins-mark: #2f6a41; --ins-word: #9fd8ae;
+  }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; }
+body { background: var(--bg); color: var(--text); font: 14px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif; }
+.page { padding: 16px 20px 40px; }
+h1 { font-size: 18px; font-weight: 600; margin: 0 0 2px; }
+.lede { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
+.inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.pane { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 10px; min-width: 0; }
+.pane.drop { border-color: var(--accent); outline: 2px solid var(--accent); outline-offset: -2px; }
+.pane-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.pane-head label { font-size: 12px; color: var(--muted); }
+.pane-head input[type="text"] { flex: 1 1 auto; min-width: 0; font-weight: 600; }
+input[type="text"], input[type="number"], select, textarea {
+  font: inherit; color: var(--text); background: var(--field);
+  border: 1px solid var(--line); border-radius: 3px; padding: 4px 6px;
+}
+textarea {
+  display: block; width: 100%; height: 220px; resize: vertical;
+  font: 13px/18px Consolas, Menlo, monospace; tab-size: 4; white-space: pre;
+}
+button {
+  font: inherit; color: var(--text); background: var(--panel);
+  border: 1px solid var(--line); border-radius: 3px; padding: 5px 12px; cursor: pointer;
+}
+button:hover { border-color: var(--muted); }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); font-weight: 600; padding: 6px 24px; }
+button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.caption { margin: 6px 0 0; font-size: 12px; color: var(--muted); min-height: 17px; overflow-wrap: anywhere; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; margin: 14px 0; }
+.opt { font-size: 13px; display: inline-flex; align-items: center; gap: 6px; }
+.opt input[type="number"] { width: 64px; }
+.hint { font-size: 12px; color: var(--muted); }
+.message { background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--muted); padding: 8px 12px; margin: 0 0 14px; font-size: 13px; }
+#result { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 14px; }
+h2 { font-size: 16px; font-weight: 600; margin: 0 0 6px; overflow-wrap: anywhere; }
+.summary { margin: 0 0 4px; font-size: 14px; }
+.note { margin: 0 0 2px; font-size: 12.5px; color: var(--muted); }
+.stale { margin: 8px 0 0; padding: 6px 10px; border: 1px solid var(--line); border-left: 3px solid var(--del-word); font-size: 13px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 10px 0; font-size: 12px; color: var(--muted); }
+.legend .item { display: inline-flex; align-items: center; gap: 6px; }
+.sw { display: inline-block; width: 14px; height: 14px; border: 1px solid var(--line); }
+.sw-del { background: var(--del-tint); }
+.sw-ins { background: var(--ins-tint); }
+.sw-mkd { background: var(--del-mark); }
+.sw-mki { background: var(--ins-mark); margin-left: -6px; }
+.outputs { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 6px; }
+.status { margin: 0 0 8px; min-height: 19px; font-size: 13px; }
+.fallback { border: 1px solid var(--line); padding: 10px; margin: 0 0 12px; }
+.fallback p { margin: 0 0 8px; font-size: 13px; }
+.fallback img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); background: #ffffff; }
+.fallback textarea { height: 180px; }
+.table-wrap { border: 1px solid var(--line); }
+table.diff { width: 100%; border-collapse: collapse; table-layout: fixed; font: 13px/18px Consolas, Menlo, monospace; }
+col.c-chg { width: 112px; }
+col.c-num { width: 56px; }
+table.diff th {
+  position: sticky; top: 0; z-index: 1; background: var(--head); text-align: left;
+  font: 600 12px/18px "Segoe UI", system-ui, -apple-system, sans-serif;
+  padding: 4px 8px; border-bottom: 1px solid var(--line);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+table.diff th.num { text-align: right; }
+table.diff td { padding: 3px 8px; vertical-align: top; border-bottom: 1px solid var(--row-line); }
+td.chg { font: 12px/18px "Segoe UI", system-ui, -apple-system, sans-serif; }
+td.chg .word { display: block; font-weight: 600; }
+td.chg .w-removed { color: var(--del-word); }
+td.chg .w-added { color: var(--ins-word); }
+td.chg .why { display: block; font-size: 11px; line-height: 14px; color: var(--muted); }
+td.num { text-align: right; color: var(--muted); font-size: 12px; -webkit-user-select: none; user-select: none; border-left: 1px solid var(--row-line); }
+td.txt { white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; border-left: 1px solid var(--row-line); }
+td.del { background: var(--del-tint); }
+td.ins { background: var(--ins-tint); }
+td.none { background: var(--none); }
+td.del .mk { background: var(--del-mark); }
+td.ins .mk { background: var(--ins-mark); }
+.tg { font-size: 11px; font-weight: 600; }
+td.del .tg { color: var(--del-word); }
+td.ins .tg { color: var(--ins-word); }
+tr.gap td, tr.more td {
+  background: var(--head); color: var(--muted); text-align: center;
+  font: 12px/18px "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+@media (max-width: 900px) { .inputs { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="page">
+  <header>
+    <h1>Paste Diff</h1>
+    <p class="lede">Paste or open two pieces of text and press Compare. Everything happens inside this page. Nothing is sent anywhere and nothing is saved.</p>
+  </header>
+
+  <section class="inputs" aria-label="The two texts">
+    <div class="pane" id="paneA">
+      <div class="pane-head">
+        <label for="nameA">Name</label>
+        <input id="nameA" type="text" value="Before" maxlength="60" autocomplete="off" spellcheck="false">
+        <button type="button" id="openA">Open file</button>
+        <button type="button" id="clearA">Clear</button>
+        <input id="fileA" type="file" hidden>
+      </div>
+      <textarea id="textA" wrap="off" spellcheck="false" autocomplete="off" autocapitalize="off" autofocus aria-label="First text" placeholder="Paste the first text here, or drop a file on this box"></textarea>
+      <p class="caption" id="capA">Empty</p>
+    </div>
+    <div class="pane" id="paneB">
+      <div class="pane-head">
+        <label for="nameB">Name</label>
+        <input id="nameB" type="text" value="After" maxlength="60" autocomplete="off" spellcheck="false">
+        <button type="button" id="openB">Open file</button>
+        <button type="button" id="clearB">Clear</button>
+        <input id="fileB" type="file" hidden>
+      </div>
+      <textarea id="textB" wrap="off" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Second text" placeholder="Paste the second text here, or drop a file on this box"></textarea>
+      <p class="caption" id="capB">Empty</p>
+    </div>
+  </section>
+
+  <section class="controls" aria-label="Options">
+    <button type="button" id="compare" class="primary">Compare</button>
+    <button type="button" id="swap">Swap sides</button>
+    <label class="opt">Spacing
+      <select id="optSpace">
+        <option value="exact" selected>Exact</option>
+        <option value="ends">Ignore at the start and end of lines</option>
+        <option value="all">Ignore all spacing</option>
+      </select>
+    </label>
+    <label class="opt"><input type="checkbox" id="optCase"> Ignore upper and lower case</label>
+    <label class="opt">Unchanged lines shown around each change
+      <input type="number" id="optContext" min="0" max="999" step="1" value="3">
+    </label>
+    <label class="opt"><input type="checkbox" id="optAll"> Show every line</label>
+    <span class="hint">Ctrl+Enter also compares</span>
+  </section>
+
+  <p id="message" class="message" role="status" hidden></p>
+
+  <section id="result" aria-label="Result" hidden>
+    <h2 id="resTitle"></h2>
+    <p id="summary" class="summary"></p>
+    <div id="notes"></div>
+    <p id="stale" class="stale" hidden>The text changed after this comparison. Press Compare to bring the result up to date.</p>
+    <div id="legend" class="legend"></div>
+    <div class="outputs">
+      <button type="button" id="copyImage">Copy image</button>
+      <button type="button" id="saveImage">Save image</button>
+      <button type="button" id="copyMd">Copy as Markdown</button>
+      <button type="button" id="copyJira">Copy as Jira wiki markup</button>
+      <button type="button" id="copyPlain">Copy as plain text</button>
+    </div>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+    <div id="imgBox" class="fallback" hidden>
+      <p>Right-click the picture and choose Copy image, then paste it into the ticket.</p>
+      <img id="imgOut" alt="Picture of the comparison">
+    </div>
+    <div id="textBox" class="fallback" hidden>
+      <p>The text is selected. Press Ctrl+C to copy it.</p>
+      <textarea id="textOut" readonly wrap="off" spellcheck="false" aria-label="Text of the comparison"></textarea>
+    </div>
+    <div id="tableWrap" class="table-wrap">
+      <table id="diff" class="diff">
+        <colgroup><col class="c-chg"><col class="c-num"><col class="c-txt"><col class="c-num"><col class="c-txt"></colgroup>
+        <thead>
+          <tr>
+            <th scope="col">Change</th>
+            <th scope="col" class="num">Line</th>
+            <th scope="col" id="headA"></th>
+            <th scope="col" class="num">Line</th>
+            <th scope="col" id="headB"></th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </section>
+</div>
+
+<script>
+/* ENGINE-BEGIN */
+// The comparison engine. It never touches the page, so the test suite runs these exact lines under node.
+var PD = (function () {
+  'use strict';
+
+  var SAME = 0, CHANGED = 1, REMOVED = 2, ADDED = 3;
+  var LINE_BUDGET = 250000000;
+  var INLINE_BUDGET = 400000;
+  var PAIR_MIN = 0.5;
+  var PAIR_CELLS = 160000;
+  var PAIR_TOTAL = 1500000;
+  var PAIR_HARD = 4000000;
+
+  var TAGS = { 0xA0: 'NBSP', 0xAD: 'SHY', 0x200B: 'ZWSP', 0x200C: 'ZWNJ', 0x200D: 'ZWJ', 0x200E: 'LRM', 0x200F: 'RLM', 0x2060: 'WJ', 0xFEFF: 'BOM' };
+  var SPACING = /[ \t\u{A0}\u{1680}\u{2000}-\u{200A}\u{202F}\u{205F}\u{3000}]+/gu;
+  var HIDDEN = /[ \t\u0000-\u0008\u000B-\u001F\u007F-\u009F\u{A0}\u{AD}\u{1680}\u{180E}\u{2000}-\u{200F}\u{2028}-\u{202F}\u{205F}-\u{206F}\u{3000}\u{FEFF}\u{FFF9}-\u{FFFB}]+/gu;
+  var ENCODINGS = { 'utf-8': 'UTF-8', 'utf-16le': 'UTF-16 little endian', 'utf-16be': 'UTF-16 big endian', 'windows-1252': 'Windows-1252' };
+
+  function fmt(n) {
+    var s = String(n), out = '';
+    while (s.length > 3) { out = ',' + s.slice(-3) + out; s = s.slice(0, -3); }
+    return s + out;
+  }
+
+  function count(n, one, many) { return fmt(n) + ' ' + (n === 1 ? one : many); }
+
+  // Lines end at CRLF, LF or CR. A final line break does not make one more empty line.
+  function splitLines(text) {
+    var lines = [], lf = 0, crlf = 0, cr = 0, start = 0, len = text.length, i = 0, c;
+    while (i < len) {
+      c = text.charCodeAt(i);
+      if (c === 10) { lines.push(text.substring(start, i)); lf++; i++; start = i; }
+      else if (c === 13) {
+        lines.push(text.substring(start, i));
+        if (i + 1 < len && text.charCodeAt(i + 1) === 10) { crlf++; i += 2; } else { cr++; i++; }
+        start = i;
+      } else i++;
+    }
+    var finalBreak = len > 0 && start === len;
+    if (start < len) lines.push(text.substring(start));
+    return { lines: lines, lf: lf, crlf: crlf, cr: cr, finalBreak: finalBreak };
+  }
+
+  function keyOf(line, opts) {
+    var k = line;
+    if (opts.space === 'ends') k = k.trim();
+    else if (opts.space === 'all') k = k.replace(/\s+/g, '');
+    if (opts.ignoreCase) k = k.toLowerCase();
+    return k;
+  }
+
+  // The search for the middle of a shortest edit path, run from both ends at once (Myers 1986, linear space).
+  // Every point is kept inside the grid. It returns the middle run of equal items as
+  // [x0, y0, x1, y1] in box coordinates, or null when the work budget is spent.
+  function middle(a, a0, N, b, b0, M, vf, vb, off, st) {
+    var delta = N - M, odd = (delta & 1) !== 0, dmax = (N + M + 1) >> 1;
+    var allowance = 8 * (N + M) + 256, local = 0, round;
+    var d, k, x, y, xs, down, right, t;
+    for (d = 0; d <= dmax; d++) {
+      round = 0;
+      for (k = -d; k <= d; k += 2) {
+        if (d === 0) x = 0;
+        else {
+          down = (k === d) ? -1 : vf[off + k + 1];
+          right = (k === -d) ? -1 : vf[off + k - 1];
+          x = -1;
+          if (down >= 0 && down - k <= M) x = down;
+          if (right >= 0 && right < N && right + 1 > x) x = right + 1;
+        }
+        if (x < 0) { vf[off + k] = -1; round++; continue; }
+        y = x - k; xs = x;
+        while (x < N && y < M && a[a0 + x] === b[b0 + y]) { x++; y++; }
+        vf[off + k] = x;
+        round += x - xs + 1;
+        if (odd) {
+          t = delta - k;
+          if (t >= 1 - d && t <= d - 1) { t = vb[off + t]; if (t >= 0 && x + t >= N) return [xs, xs - k, x, y]; }
+        }
+      }
+      for (k = -d; k <= d; k += 2) {
+        if (d === 0) x = 0;
+        else {
+          down = (k === d) ? -1 : vb[off + k + 1];
+          right = (k === -d) ? -1 : vb[off + k - 1];
+          x = -1;
+          if (down >= 0 && down - k <= M) x = down;
+          if (right >= 0 && right < N && right + 1 > x) x = right + 1;
+        }
+        if (x < 0) { vb[off + k] = -1; round++; continue; }
+        y = x - k; xs = x;
+        while (x < N && y < M && a[a0 + N - 1 - x] === b[b0 + M - 1 - y]) { x++; y++; }
+        vb[off + k] = x;
+        round += x - xs + 1;
+        if (!odd) {
+          t = delta - k;
+          if (t >= -d && t <= d) { t = vf[off + t]; if (t >= 0 && x + t >= N) return [N - x, M - y, N - xs, M - (xs - k)]; }
+        }
+      }
+      st.cost += round; local += round;
+      if (st.cost > st.budget && local > allowance) return null;
+    }
+    return null;
+  }
+
+  // Shortest edit script between two lists of integers. da marks items of a that go, db marks items of b that come in.
+  function diffInts(a, b, budget) {
+    var n = a.length, m = b.length, da = new Uint8Array(n), db = new Uint8Array(m);
+    var st = { cost: 0, budget: budget > 0 ? budget : Infinity, approx: false };
+    var lo = 0, ha = n, hb = m, i;
+    while (lo < n && lo < m && a[lo] === b[lo]) lo++;
+    while (ha > lo && hb > lo && a[ha - 1] === b[hb - 1]) { ha--; hb--; }
+    if (ha === lo && hb === lo) return { da: da, db: db, approx: false };
+    var off = (ha - lo) + (hb - lo) + 3;
+    var vf = new Int32Array(2 * off + 1), vb = new Int32Array(2 * off + 1);
+    var stack = [lo, ha, lo, hb], a0, a1, b0, b1, N, M, s;
+    while (stack.length) {
+      b1 = stack.pop(); b0 = stack.pop(); a1 = stack.pop(); a0 = stack.pop();
+      while (a0 < a1 && b0 < b1 && a[a0] === b[b0]) { a0++; b0++; }
+      while (a1 > a0 && b1 > b0 && a[a1 - 1] === b[b1 - 1]) { a1--; b1--; }
+      N = a1 - a0; M = b1 - b0;
+      if (N === 0) { for (i = b0; i < b1; i++) db[i] = 1; continue; }
+      if (M === 0) { for (i = a0; i < a1; i++) da[i] = 1; continue; }
+      s = middle(a, a0, N, b, b0, M, vf, vb, off, st);
+      if (s === null) {
+        for (i = a0; i < a1; i++) da[i] = 1;
+        for (i = b0; i < b1; i++) db[i] = 1;
+        st.approx = true;
+        continue;
+      }
+      stack.push(a0 + s[2], a1, b0 + s[3], b1);
+      stack.push(a0, a0 + s[0], b0, b0 + s[1]);
+    }
+    return { da: da, db: db, approx: st.approx };
+  }
+
+  // What a line is made of, for judging how alike two lines are. Spacing and letter case do not count.
+  function bagOf(s) {
+    var low = s.toLowerCase(), m = new Map(), total = 0, re = /[\p{L}\p{N}\p{M}]+|[^\s\p{L}\p{N}\p{M}]/gu, x, t;
+    while ((x = re.exec(low)) !== null) { t = x[0]; m.set(t, (m.get(t) || 0) + t.length); total += t.length; }
+    return { m: m, total: total, t: low.trim() };
+  }
+
+  // 0 means nothing alike, 1 means the same apart from spacing.
+  function simOf(A, B) {
+    if (A.total === 0 && B.total === 0) return 1;
+    if (A.total === 0 || B.total === 0) return 0;
+    var small = A.m.size <= B.m.size ? A : B, big = small === A ? B : A, common = 0;
+    small.m.forEach(function (w, t) { var w2 = big.m.get(t); if (w2 !== undefined) common += w < w2 ? w : w2; });
+    var dice = 2 * common / (A.total + B.total);
+    if (dice >= PAIR_MIN) return dice;
+    var a = A.t, b = B.t, la = a.length, lb = b.length, min = la < lb ? la : lb, p = 0, q = 0;
+    while (p < min && a.charCodeAt(p) === b.charCodeAt(p)) p++;
+    while (q < min - p && a.charCodeAt(la - 1 - q) === b.charCodeAt(lb - 1 - q)) q++;
+    var edge = 0.9 * (p + q) / (la > lb ? la : lb);
+    return edge > dice ? edge : dice;
+  }
+
+  // Inside one block of removed and added lines, put each edited line beside its new version.
+  // The order of the lines is kept on both sides. The result is a flat list of [a, b] with -1 for no partner.
+  function pairBlock(LA, a0, a1, LB, b0, b1, left) {
+    var n = a1 - a0, m = b1 - b0, out = [], i, j;
+    function plain() {
+      out.length = 0;
+      for (i = a0; i < a1; i++) out.push(i, -1);
+      for (j = b0; j < b1; j++) out.push(-1, j);
+      return out;
+    }
+    if (n === 0 || m === 0) return plain();
+    var cap = left.n < PAIR_CELLS ? (left.n > 0 ? left.n : 0) : PAIR_CELLS, w;
+    if (n * m <= cap) w = m;
+    else { w = Math.floor((cap / (n + 1) - 1) / 2); j = Math.ceil(m / n) + 1; if (w < j) w = j; }
+    var lo = new Int32Array(n + 1), hi = new Int32Array(n + 1), at = new Int32Array(n + 1), total = 0, c;
+    for (i = 0; i <= n; i++) {
+      c = Math.round(i * m / n);
+      lo[i] = c - w < 0 ? 0 : c - w;
+      hi[i] = c + w > m ? m : c + w;
+      at[i] = total; total += hi[i] - lo[i] + 1;
+    }
+    if (total > PAIR_HARD) return plain();
+    left.n -= total;
+    var bagA = new Array(n), bagB = new Array(m), dir = new Uint8Array(total);
+    var prev = new Float64Array(m + 1), cur = new Float64Array(m + 1), tmp, best, bd, v, s;
+    for (i = 0; i <= n; i++) {
+      for (j = lo[i]; j <= hi[i]; j++) {
+        best = -1; bd = 0;
+        if (i === 0 && j === 0) best = 0;
+        if (i > 0 && j >= lo[i - 1] && j <= hi[i - 1]) { v = prev[j]; if (v > best) { best = v; bd = 2; } }
+        if (j > lo[i]) { v = cur[j - 1]; if (v > best) { best = v; bd = 3; } }
+        if (i > 0 && j > 0 && j - 1 >= lo[i - 1] && j - 1 <= hi[i - 1] && prev[j - 1] >= 0) {
+          if (!bagA[i - 1]) bagA[i - 1] = bagOf(LA[a0 + i - 1]);
+          if (!bagB[j - 1]) bagB[j - 1] = bagOf(LB[b0 + j - 1]);
+          s = simOf(bagA[i - 1], bagB[j - 1]);
+          if (s >= PAIR_MIN) { v = prev[j - 1] + s; if (v >= best) { best = v; bd = 1; } }
+        }
+        cur[j] = best; dir[at[i] + j - lo[i]] = bd;
+      }
+      tmp = prev; prev = cur; cur = tmp;
+    }
+    if (prev[m] < 0) return plain();
+    var rev = [];
+    i = n; j = m;
+    while (i > 0 || j > 0) {
+      bd = dir[at[i] + j - lo[i]];
+      if (bd === 1) { rev.push(a0 + i - 1, b0 + j - 1); i--; j--; }
+      else if (bd === 2) { rev.push(a0 + i - 1, -1); i--; }
+      else if (bd === 3) { rev.push(-1, b0 + j - 1); j--; }
+      else return plain();
+    }
+    var dels = [], inss = [], p, q;
+    function flush() {
+      for (q = 0; q < dels.length; q++) out.push(dels[q], -1);
+      for (q = 0; q < inss.length; q++) out.push(-1, inss[q]);
+      dels.length = 0; inss.length = 0;
+    }
+    for (p = rev.length - 2; p >= 0; p -= 2) {
+      if (rev[p] >= 0 && rev[p + 1] >= 0) { flush(); out.push(rev[p], rev[p + 1]); }
+      else if (rev[p] >= 0) dels.push(rev[p]);
+      else inss.push(rev[p + 1]);
+    }
+    flush();
+    return out;
+  }
+
+  // Compare two texts. The result holds the lines of both sides and one row for every line of the side by side view.
+  function compare(textA, textB, options) {
+    var o = options || {};
+    var opts = {
+      space: o.space === 'ends' || o.space === 'all' ? o.space : 'exact',
+      ignoreCase: !!o.ignoreCase,
+      eolA: !!o.eolA, eolB: !!o.eolB,
+      fileA: o.fileA || null, fileB: o.fileB || null
+    };
+    var A = splitLines(textA), B = splitLines(textB), n = A.lines.length, m = B.lines.length;
+    var norm = opts.space !== 'exact' || opts.ignoreCase;
+    var ids = new Map(), ia = new Int32Array(n), ib = new Int32Array(m), i, k, id;
+    for (i = 0; i < n; i++) {
+      k = norm ? keyOf(A.lines[i], opts) : A.lines[i];
+      id = ids.get(k); if (id === undefined) { id = ids.size; ids.set(k, id); }
+      ia[i] = id;
+    }
+    for (i = 0; i < m; i++) {
+      k = norm ? keyOf(B.lines[i], opts) : B.lines[i];
+      id = ids.get(k); if (id === undefined) { id = ids.size; ids.set(k, id); }
+      ib[i] = id;
+    }
+    var d = diffInts(ia, ib, o.budget > 0 ? o.budget : LINE_BUDGET);
+    var rows = [], blocks = [], counts = { changed: 0, removed: 0, added: 0, same: 0, ignoredOnly: 0 };
+    var left = { n: PAIR_TOTAL }, x = 0, y = 0, x0, y0, pairs, pa, pb;
+    while (x < n || y < m) {
+      if (x < n && y < m && !d.da[x] && !d.db[y]) { rows.push({ t: SAME, a: x, b: y }); x++; y++; continue; }
+      x0 = x; y0 = y;
+      while (x < n && d.da[x]) x++;
+      while (y < m && d.db[y]) y++;
+      if (x === x0 && y === y0) throw new Error('The comparison could not line the two texts up.');
+      pairs = pairBlock(A.lines, x0, x, B.lines, y0, y, left);
+      for (i = 0; i < pairs.length; i += 2) {
+        pa = pairs[i]; pb = pairs[i + 1];
+        // Two lines that compare equal can only meet here after the work budget ran out. They are unchanged, not changed.
+        if (pa >= 0 && pb >= 0) rows.push({ t: ia[pa] === ib[pb] ? SAME : CHANGED, a: pa, b: pb });
+        else if (pa >= 0) rows.push({ t: REMOVED, a: pa, b: -1 });
+        else rows.push({ t: ADDED, a: -1, b: pb });
+      }
+    }
+    // A change is an unbroken run of rows that are not the same.
+    var ca = 0, cb = 0, r = 0, row, blk;
+    while (r < rows.length) {
+      row = rows[r];
+      if (row.t === SAME) {
+        counts.same++;
+        if (norm && A.lines[row.a] !== B.lines[row.b]) counts.ignoredOnly++;
+        ca++; cb++; r++;
+        continue;
+      }
+      blk = { r0: r, r1: r, a0: ca, a1: ca, b0: cb, b1: cb, allPaired: true };
+      while (r < rows.length && rows[r].t !== SAME) {
+        row = rows[r];
+        if (row.t === CHANGED) { counts.changed++; ca++; cb++; }
+        else if (row.t === REMOVED) { counts.removed++; ca++; blk.allPaired = false; }
+        else { counts.added++; cb++; blk.allPaired = false; }
+        r++;
+      }
+      blk.r1 = r; blk.a1 = ca; blk.b1 = cb;
+      blocks.push(blk);
+    }
+    return { a: A, b: B, rows: rows, blocks: blocks, counts: counts, approx: d.approx, opts: opts };
+  }
+
+  function tokens(s) {
+    var toks = [], pos = [], re = /[\p{L}\p{N}\p{M}]+|\s+|[\s\S]/gu, x;
+    while ((x = re.exec(s)) !== null) { toks.push(x[0]); pos.push(x.index); }
+    return { toks: toks, pos: pos, len: s.length };
+  }
+
+  function isSpace(t) { var c = t.charCodeAt(0); return c === 32 || c === 9 || /^\s/.test(t); }
+
+  // Says when two lines differ only in spacing, or only in characters that have no glyph.
+  function pairNote(a, b) {
+    if (a.replace(SPACING, '') === b.replace(SPACING, '')) return 'spacing';
+    if (a.replace(HIDDEN, '') === b.replace(HIDDEN, '')) return 'hidden';
+    return '';
+  }
+
+  function rangesOf(tk, flags) {
+    var out = [], n = tk.toks.length, i = 0, s;
+    while (i < n) {
+      if (!flags[i]) { i++; continue; }
+      s = tk.pos[i];
+      while (i < n && (flags[i] || (i + 1 < n && flags[i + 1] && isSpace(tk.toks[i])))) i++;
+      out.push([s, i < n ? tk.pos[i] : tk.len]);
+    }
+    return out;
+  }
+
+  // The exact characters that differ between an old line and its new version, as ranges on each side.
+  function markPair(a, b) {
+    var res = { ra: [], rb: [], whole: false, note: pairNote(a, b) };
+    var ta = tokens(a), tb = tokens(b), ids = new Map();
+    var ia = new Int32Array(ta.toks.length), ib = new Int32Array(tb.toks.length), i, id, t, L;
+    for (i = 0; i < ia.length; i++) { t = ta.toks[i]; id = ids.get(t); if (id === undefined) { id = ids.size; ids.set(t, id); } ia[i] = id; }
+    for (i = 0; i < ib.length; i++) { t = tb.toks[i]; id = ids.get(t); if (id === undefined) { id = ids.size; ids.set(t, id); } ib[i] = id; }
+    var d = diffInts(ia, ib, INLINE_BUDGET), common = 0, totA = 0, totB = 0;
+    for (i = 0; i < ia.length; i++) {
+      if (!isSpace(ta.toks[i])) { L = ta.toks[i].length; totA += L; if (!d.da[i]) common += L; }
+    }
+    for (i = 0; i < ib.length; i++) { if (!isSpace(tb.toks[i])) totB += tb.toks[i].length; }
+    var big = totA > totB ? totA : totB;
+    if (!d.approx && (big === 0 || common >= 0.3 * big)) {
+      res.ra = rangesOf(ta, d.da); res.rb = rangesOf(tb, d.db);
+      return res;
+    }
+    var la = a.length, lb = b.length, min = la < lb ? la : lb, p = 0, q = 0, c;
+    while (p < min && a.charCodeAt(p) === b.charCodeAt(p)) p++;
+    if (p > 0) { c = a.charCodeAt(p - 1); if (c >= 0xD800 && c <= 0xDBFF) p--; }
+    while (q < min - p && a.charCodeAt(la - 1 - q) === b.charCodeAt(lb - 1 - q)) q++;
+    if (q > 0) { c = a.charCodeAt(la - q); if (c >= 0xDC00 && c <= 0xDFFF) q--; }
+    if (2 * (p + q) >= (la > lb ? la : lb)) {
+      if (la - q > p) res.ra.push([p, la - q]);
+      if (lb - q > p) res.rb.push([p, lb - q]);
+    } else res.whole = true;
+    return res;
+  }
+
+  function tagOf(cp) {
+    var t = TAGS[cp];
+    if (t) return t;
+    if (cp < 0x20 ? cp !== 9 : (cp >= 0x7F && cp <= 0x9F) || cp === 0x1680 || cp === 0x180E || (cp >= 0x2000 && cp <= 0x200A) ||
+        (cp >= 0x2028 && cp <= 0x202F) || (cp >= 0x205F && cp <= 0x206F) || cp === 0x3000 || (cp >= 0xFFF9 && cp <= 0xFFFB)) {
+      t = cp.toString(16).toUpperCase();
+      while (t.length < 4) t = '0' + t;
+      return 'U+' + t;
+    }
+    return null;
+  }
+
+  // Cuts a line into pieces for drawing. m is 1 inside a changed span, g is 1 for a tag that stands for a character with no glyph.
+  // mode 0: an unchanged line. mode 1: ranges are the changed spans. mode 2: the whole line is one changed span.
+  // mode 3: a line that was removed or added as a whole.
+  function buildSegments(text, ranges, mode) {
+    var segs = [], len = text.length, pos = 0, i;
+    function scan(from, to, marked, tabs) {
+      var run = from, p = from, cp, step, tag;
+      while (p < to) {
+        cp = text.codePointAt(p); step = cp > 0xFFFF ? 2 : 1;
+        tag = cp === 9 ? (tabs ? 'TAB' : null) : tagOf(cp);
+        if (tag) {
+          if (p > run) segs.push({ s: text.substring(run, p), m: marked, g: 0 });
+          segs.push({ s: '[' + tag + ']', m: marked, g: 1 });
+          run = p + step;
+        }
+        p += step;
+      }
+      if (to > run) segs.push({ s: text.substring(run, to), m: marked, g: 0 });
+    }
+    if (len === 0) return segs;
+    if (mode === 0) { segs.push({ s: text, m: 0, g: 0 }); return segs; }
+    if (mode === 2) { scan(0, len, 1, false); return segs; }
+    if (mode === 3) { scan(0, len, 0, false); return segs; }
+    for (i = 0; i < ranges.length; i++) {
+      if (ranges[i][0] > pos) segs.push({ s: text.substring(pos, ranges[i][0]), m: 0, g: 0 });
+      scan(ranges[i][0], ranges[i][1], 1, true);
+      pos = ranges[i][1];
+    }
+    if (pos < len) segs.push({ s: text.substring(pos), m: 0, g: 0 });
+    return segs;
+  }
+
+  function eolWords(s) {
+    var kinds = (s.lf ? 1 : 0) + (s.crlf ? 1 : 0) + (s.cr ? 1 : 0), parts = [];
+    if (kinds === 0) return '';
+    if (kinds === 1) return s.crlf ? 'Windows line endings (CRLF)' : s.lf ? 'Unix line endings (LF)' : 'old Mac line endings (CR)';
+    if (s.crlf) parts.push(fmt(s.crlf) + ' CRLF');
+    if (s.lf) parts.push(fmt(s.lf) + ' LF');
+    if (s.cr) parts.push(fmt(s.cr) + ' CR');
+    return 'mixed line endings (' + parts.join(', ') + ')';
+  }
+
+  // The title, the summary sentence and the notes, in plain words.
+  function describe(model, nameA, nameB) {
+    var c = model.counts, o = model.opts, nb = model.blocks.length;
+    var la = model.a.lines.length, lb = model.b.lines.length;
+    var notes = [], fileNotes = [], ign = [], parts = [], sentence, ea, eb, t;
+    if (o.space === 'ends') ign.push('spacing at the start and end of lines');
+    else if (o.space === 'all') ign.push('all spacing');
+    if (o.ignoreCase) ign.push('upper and lower case');
+    if (ign.length) {
+      t = 'Compared ignoring ' + ign.join(' and ') + '.';
+      if (c.ignoredOnly) t += ' ' + count(c.ignoredOnly, 'line differs', 'lines differ') + ' only in that way and ' + (c.ignoredOnly === 1 ? 'is' : 'are') + ' counted as the same.';
+      notes.push(t);
+    }
+    if (o.eolA && o.eolB) {
+      ea = eolWords(model.a); eb = eolWords(model.b);
+      if (ea && eb && ea !== eb) fileNotes.push('Line endings differ and are not shown as changed lines: ' + nameA + ' has ' + ea + ', ' + nameB + ' has ' + eb + '.');
+    }
+    if (la > 0 && lb > 0 && model.a.finalBreak !== model.b.finalBreak) {
+      fileNotes.push((model.a.finalBreak ? nameA : nameB) + ' ends with a line break and ' + (model.a.finalBreak ? nameB : nameA) + ' does not.');
+    }
+    if (o.fileA && o.fileB) {
+      if (o.fileA.encoding !== o.fileB.encoding) {
+        fileNotes.push('The two files are stored in different encodings: ' + nameA + ' as ' + (ENCODINGS[o.fileA.encoding] || o.fileA.encoding) + ', ' + nameB + ' as ' + (ENCODINGS[o.fileB.encoding] || o.fileB.encoding) + '.');
+      } else if (!!o.fileA.bom !== !!o.fileB.bom) {
+        fileNotes.push((o.fileA.bom ? nameA : nameB) + ' starts with a byte order mark and ' + (o.fileA.bom ? nameB : nameA) + ' does not.');
+      }
+    }
+    if (nb === 0) {
+      if (la === 0 && lb === 0) sentence = 'Both sides are empty.';
+      else if (fileNotes.length) sentence = 'No lines differ (' + count(la, 'line', 'lines') + '), but the two sides are not identical.';
+      else if (c.ignoredOnly) sentence = 'No differences with the options chosen (' + count(la, 'line', 'lines') + ').';
+      else sentence = 'No differences: the two sides are the same (' + count(la, 'line', 'lines') + ').';
+    } else {
+      if (c.changed) parts.push(count(c.changed, 'line', 'lines') + ' changed');
+      if (c.added) parts.push(count(c.added, 'line', 'lines') + ' added');
+      if (c.removed) parts.push(count(c.removed, 'line', 'lines') + ' removed');
+      sentence = count(nb, 'change', 'changes') + ': ' + parts.join(', ') + '. ' +
+        (c.same === 0 ? 'No lines are the same.' : c.same === 1 ? '1 line is the same.' : fmt(c.same) + ' lines are the same.');
+    }
+    for (t = 0; t < fileNotes.length; t++) notes.push(fileNotes[t]);
+    if (model.approx) notes.push('The two texts differ too much to line up in full. Part of this result is a rougher match, and it can show more removed and added lines than a full comparison would.');
+    return { title: 'Comparison of ' + nameA + ' and ' + nameB, sentence: sentence, notes: notes };
+  }
+
+  // What to show: a row index for a line, or a negative number for that many unchanged lines left out.
+  function layout(model, context, showAll) {
+    var rows = model.rows, n = rows.length, items = [], i, j, r, keep;
+    if (showAll) { for (i = 0; i < n; i++) items.push(i); return items; }
+    keep = new Uint8Array(n);
+    for (i = 0; i < model.blocks.length; i++) {
+      r = model.blocks[i].r0 - context; if (r < 0) r = 0;
+      j = model.blocks[i].r1 + context; if (j > n) j = n;
+      for (; r < j; r++) keep[r] = 1;
+    }
+    i = 0;
+    while (i < n) {
+      if (keep[i]) { items.push(i); i++; continue; }
+      j = i;
+      while (j < n && !keep[j]) j++;
+      if (j - i === 1) items.push(i); else items.push(i - j);
+      i = j;
+    }
+    return items;
+  }
+
+  function rangeWords(from, to) {
+    return to - from === 1 ? 'line ' + (from + 1) : 'lines ' + (from + 1) + ' to ' + to;
+  }
+
+  function blockTitle(model, blk) {
+    var n = blk.a1 - blk.a0, m = blk.b1 - blk.b0, i, row, note, worst = 'spacing';
+    if (m === 0) return rangeWords(blk.a0, blk.a1) + ' removed';
+    if (n === 0) return count(m, 'line', 'lines') + ' added ' + (blk.a0 === 0 ? 'at the top' : 'after line ' + blk.a0);
+    if (!blk.allPaired) return rangeWords(blk.a0, blk.a1) + ' replaced by ' + rangeWords(blk.b0, blk.b1);
+    for (i = blk.r0; i < blk.r1; i++) {
+      row = model.rows[i];
+      note = pairNote(model.a.lines[row.a], model.b.lines[row.b]);
+      if (!note) { worst = ''; break; }
+      if (note === 'hidden') worst = 'hidden';
+    }
+    return rangeWords(blk.a0, blk.a1) + ' changed' + (worst === 'spacing' ? ', spacing only' : worst === 'hidden' ? ', hidden characters only' : '');
+  }
+
+  // The list of changes in words, as plain text, as Markdown or as Jira wiki markup.
+  function textReport(model, nameA, nameB, kind) {
+    var d = describe(model, nameA, nameB), out = [], nb = model.blocks.length;
+    var md = kind === 'markdown', jira = kind === 'jira', fence = '```', longest = 0, i, j, k, run, line, blk;
+    if (md) {
+      for (i = 0; i < nb; i++) {
+        blk = model.blocks[i];
+        for (k = 0; k < 2; k++) {
+          for (j = k ? blk.b0 : blk.a0; j < (k ? blk.b1 : blk.a1); j++) {
+            line = k ? model.b.lines[j] : model.a.lines[j];
+            if (line.indexOf('`') === -1) continue;
+            line.replace(/`+/g, function (x) { if (x.length > longest) longest = x.length; return x; });
+          }
+        }
+      }
+      while (fence.length <= longest) fence += '`';
+    }
+    function bold(s) { return md ? '**' + s + '**' : jira ? '*' + s + '*' : s; }
+    function gap() { if (md) out.push(''); }
+    function side(name, lines, from, to) {
+      var q, marker = false;
+      gap(); out.push(name + ', ' + rangeWords(from, to) + ':'); gap();
+      if (md) { out.push(fence); for (q = from; q < to; q++) out.push(lines[q]); out.push(fence); }
+      else if (jira) {
+        for (q = from; q < to; q++) if (lines[q].indexOf('{noformat}') !== -1) marker = true;
+        if (marker) out.push('This text holds the Jira block marker itself, so Jira can cut the block short. The picture shows this change in full.');
+        out.push('{noformat}'); for (q = from; q < to; q++) out.push(lines[q]); out.push('{noformat}');
+      } else for (q = from; q < to; q++) out.push('    ' + lines[q]);
+    }
+    out.push(bold(d.title)); gap();
+    out.push(d.sentence);
+    for (i = 0; i < d.notes.length; i++) { gap(); out.push(d.notes[i]); }
+    for (i = 0; i < nb; i++) {
+      blk = model.blocks[i];
+      out.push('');
+      out.push(bold('Change ' + fmt(i + 1) + ' of ' + fmt(nb) + ': ' + blockTitle(model, blk)));
+      if (blk.a1 > blk.a0) side(nameA, model.a.lines, blk.a0, blk.a1);
+      if (blk.b1 > blk.b0) side(nameB, model.b.lines, blk.b0, blk.b1);
+    }
+    return out.join('\n');
+  }
+
+  // Turns the bytes of a file into text. It follows a byte order mark, then tries UTF-8, then falls back to Windows-1252.
+  function decodeBytes(u8) {
+    var enc = 'utf-8', bom = false, skip = 0, text, body;
+    if (u8.length >= 3 && u8[0] === 0xEF && u8[1] === 0xBB && u8[2] === 0xBF) { bom = true; skip = 3; }
+    else if (u8.length >= 2 && u8[0] === 0xFF && u8[1] === 0xFE) { enc = 'utf-16le'; bom = true; skip = 2; }
+    else if (u8.length >= 2 && u8[0] === 0xFE && u8[1] === 0xFF) { enc = 'utf-16be'; bom = true; skip = 2; }
+    body = skip ? u8.subarray(skip) : u8;
+    if (enc === 'utf-8') {
+      try { text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(body); }
+      catch (e) { text = new TextDecoder('windows-1252').decode(body); enc = 'windows-1252'; }
+    } else text = new TextDecoder(enc, { ignoreBOM: true }).decode(body);
+    if (text.indexOf('\u0000') !== -1) return { error: 'nul' };
+    return { text: text, encoding: enc, bom: bom };
+  }
+
+  return {
+    version: '1.1', SAME: SAME, CHANGED: CHANGED, REMOVED: REMOVED, ADDED: ADDED, ENCODINGS: ENCODINGS,
+    fmt: fmt, count: count, splitLines: splitLines, compare: compare, markPair: markPair, buildSegments: buildSegments,
+    eolWords: eolWords, describe: describe, layout: layout, textReport: textReport, decodeBytes: decodeBytes
+  };
+})();
+/* ENGINE-END */
+
+// The page. All text from the two sides reaches the screen through textContent and text nodes only.
+(function () {
+  'use strict';
+
+  var MAX_FILE = 25 * 1024 * 1024;
+  var MAX_SCREEN_ROWS = 4000;
+  var WORDS = ['same', 'changed', 'removed', 'added'];
+  var LEGEND = [
+    ['del', 'Red, left side: text that was taken out or replaced'],
+    ['ins', 'Green, right side: text that was added or put in its place'],
+    ['mk', 'Darker shade: the exact characters that differ']
+  ];
+  var PIC = {
+    pad: 16, lineH: 18, padX: 8, padY: 3, colChange: 112, colNum: 52, headH: 26, gapH: 24,
+    minChars: 34, maxChars: 80, tab: 4, maxSide: 16000, maxHeight: 20000, maxArea: 64000000,
+    ui: '"Segoe UI", system-ui, -apple-system, sans-serif', mono: 'Consolas, Menlo, monospace',
+    c: {
+      bg: '#ffffff', text: '#1f2328', muted: '#5b6470', line: '#c5cbd3', rowLine: '#e7eaee', head: '#f0f2f4', none: '#f7f8f9',
+      delTint: '#fdecec', delMark: '#f4b4b4', delWord: '#8a1f1f', insTint: '#e8f5ea', insMark: '#a3dbb0', insWord: '#1b5e2f'
+    }
+  };
+
+  function $(id) { return document.getElementById(id); }
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined && text !== null) e.textContent = text;
+    return e;
+  }
+  function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
+
+  var sides = {
+    a: { id: 'A', def: 'Before', fileText: null, fileInfo: null, note: '' },
+    b: { id: 'B', def: 'After', fileText: null, fileInfo: null, note: '' }
+  };
+  var cur = null, runs = 0, pictureUrl = null;
+
+  function names() {
+    var a = sides.a.name.value.trim() || sides.a.def, b = sides.b.name.value.trim() || sides.b.def;
+    if (a === b) { a += ' (left)'; b += ' (right)'; }
+    return [a, b];
+  }
+  function sideText(s) { return s.fileText !== null ? s.fileText : s.text.value; }
+  function setStatus(text) { $('status').textContent = text; }
+  function showMessage(text) { var m = $('message'); m.textContent = text; m.hidden = !text; }
+
+  function stamp(d) {
+    function p(n) { return (n < 10 ? '0' : '') + n; }
+    var off = -d.getTimezoneOffset(), ao = Math.abs(off);
+    var day = d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+    return {
+      text: day + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ' UTC' + (off < 0 ? '-' : '+') + p(Math.floor(ao / 60)) + ':' + p(ao % 60),
+      file: day + '_' + p(d.getHours()) + p(d.getMinutes())
+    };
+  }
+
+  // The caption under each box says what is in it.
+  function updateCaption(s) {
+    var text = sideText(s), sp, parts, e;
+    if (s.note) { s.cap.textContent = s.note; return; }
+    if (!text.length) { s.cap.textContent = 'Empty'; return; }
+    sp = PD.splitLines(text);
+    parts = [PD.count(sp.lines.length, 'line', 'lines')];
+    if (!s.fileInfo) { s.cap.textContent = parts[0]; return; }
+    parts.push((PD.ENCODINGS[s.fileInfo.encoding] || s.fileInfo.encoding) + (s.fileInfo.bom ? ' with a byte order mark' : ''));
+    e = PD.eolWords(sp);
+    if (e) parts.push(e);
+    s.cap.textContent = s.fileInfo.name + ': ' + parts.join(', ');
+  }
+  function captionSoon(s) {
+    clearTimeout(s.timer);
+    s.timer = setTimeout(function () { updateCaption(s); }, 200);
+  }
+  function markStale() { if (cur) $('stale').hidden = false; }
+
+  function loadFile(s, file) {
+    if (file.size > MAX_FILE) {
+      s.note = file.name + ' was not loaded: it is ' + PD.fmt(Math.round(file.size / 1048576)) + ' MB and this page takes files up to 25 MB.';
+      updateCaption(s);
+      return;
+    }
+    file.arrayBuffer().then(function (buf) {
+      var r = PD.decodeBytes(new Uint8Array(buf));
+      if (r.error) {
+        s.note = file.name + ' was not loaded: it holds NUL bytes, so it is a binary file or text in an encoding this page cannot tell.';
+        updateCaption(s);
+        return;
+      }
+      s.note = '';
+      s.fileText = r.text;
+      s.fileInfo = { name: file.name, encoding: r.encoding, bom: r.bom };
+      s.text.value = r.text;
+      updateCaption(s);
+      markStale();
+    }, function () {
+      s.note = file.name + ' could not be read.';
+      updateCaption(s);
+    });
+  }
+
+  function hasFiles(e) {
+    var t = e.dataTransfer && e.dataTransfer.types, i;
+    if (!t) return false;
+    for (i = 0; i < t.length; i++) if (t[i] === 'Files') return true;
+    return false;
+  }
+
+  function contextValue() {
+    var v = parseInt($('optContext').value, 10);
+    if (isNaN(v)) v = 3;
+    return v < 0 ? 0 : v > 999 ? 999 : v;
+  }
+  function currentItems() { return PD.layout(cur.model, contextValue(), $('optAll').checked); }
+
+  function compareNow() {
+    var ta = sideText(sides.a), tb = sideText(sides.b);
+    clearTimeout(sides.a.timer); clearTimeout(sides.b.timer);
+    updateCaption(sides.a); updateCaption(sides.b);
+    if (!ta.length && !tb.length) {
+      cur = null;
+      $('result').hidden = true;
+      showMessage('Both sides are empty. Paste or open some text first.');
+      return;
+    }
+    showMessage('');
+    function run() {
+      var t0 = performance.now(), model, t1;
+      try {
+        model = PD.compare(ta, tb, {
+          space: $('optSpace').value, ignoreCase: $('optCase').checked,
+          eolA: sides.a.fileText !== null, eolB: sides.b.fileText !== null,
+          fileA: sides.a.fileInfo, fileB: sides.b.fileInfo
+        });
+      } catch (e) {
+        showMessage(e && e.message ? e.message : 'The comparison failed.');
+        return;
+      }
+      t1 = performance.now();
+      cur = { model: model, stamp: stamp(new Date()) };
+      render();
+      PD.lastRun = { compareMs: t1 - t0, renderMs: performance.now() - t1, rows: model.rows.length };
+      $('result').dataset.run = String(++runs);
+      $('result').scrollIntoView({ block: 'start' });
+    }
+    if (ta.length + tb.length > 400000) { showMessage('Comparing.'); setTimeout(function () { showMessage(''); run(); }, 30); }
+    else run();
+  }
+
+  function renderHeadings() {
+    var nm = names(), d = PD.describe(cur.model, nm[0], nm[1]), notes = $('notes'), i;
+    $('resTitle').textContent = d.title;
+    $('summary').textContent = d.sentence;
+    clear(notes);
+    for (i = 0; i < d.notes.length; i++) notes.appendChild(el('p', 'note', d.notes[i]));
+    $('headA').textContent = nm[0];
+    $('headB').textContent = nm[1];
+  }
+
+  function marksOf(row) {
+    if (!row.mk) row.mk = PD.markPair(cur.model.a.lines[row.a], cur.model.b.lines[row.b]);
+    return row.mk;
+  }
+  function segsOf(row, k) {
+    var text = k === 'a' ? cur.model.a.lines[row.a] : cur.model.b.lines[row.b], mk;
+    if (row.t === PD.SAME) return PD.buildSegments(text, null, 0);
+    if (row.t !== PD.CHANGED) return PD.buildSegments(text, null, 3);
+    mk = marksOf(row);
+    return mk.whole ? PD.buildSegments(text, null, 2) : PD.buildSegments(text, k === 'a' ? mk.ra : mk.rb, 1);
+  }
+  function whyOf(row) {
+    var note = row.t === PD.CHANGED ? marksOf(row).note : '';
+    return note === 'spacing' ? 'spacing only' : note === 'hidden' ? 'hidden characters only' : '';
+  }
+  function tintOf(row, k) {
+    if (row.t === PD.SAME) return '';
+    if (k === 'a') return row.t === PD.ADDED ? 'none' : 'del';
+    return row.t === PD.REMOVED ? 'none' : 'ins';
+  }
+
+  function rowEl(row) {
+    var tr = el('tr', 'r-' + WORDS[row.t]), chg = el('td', 'chg'), why, k, i, idx, tint, num, txt, segs, sg;
+    if (row.t !== PD.SAME) {
+      chg.appendChild(el('span', 'word w-' + WORDS[row.t], WORDS[row.t]));
+      why = whyOf(row);
+      if (why) chg.appendChild(el('span', 'why', why));
+    }
+    tr.appendChild(chg);
+    for (k = 0; k < 2; k++) {
+      idx = k ? row.b : row.a;
+      tint = tintOf(row, k ? 'b' : 'a');
+      num = el('td', 'num' + (tint ? ' ' + tint : ''), idx >= 0 ? String(idx + 1) : '');
+      txt = el('td', 'txt' + (tint ? ' ' + tint : ''));
+      if (idx >= 0) {
+        segs = segsOf(row, k ? 'b' : 'a');
+        for (i = 0; i < segs.length; i++) {
+          sg = segs[i];
+          if (!sg.m && !sg.g) txt.appendChild(document.createTextNode(sg.s));
+          else txt.appendChild(el('span', sg.g ? (sg.m ? 'mk tg' : 'tg') : 'mk', sg.s));
+        }
+      }
+      tr.appendChild(num); tr.appendChild(txt);
+    }
+    return tr;
+  }
+
+  function wideRow(cls, text) {
+    var tr = el('tr', cls), td = el('td', null, text);
+    td.colSpan = 5;
+    tr.appendChild(td);
+    return tr;
+  }
+
+  function renderTable() {
+    var model = cur.model, items = currentItems(), body = $('rows'), frag = document.createDocumentFragment(), i, n;
+    clear(body);
+    $('optContext').disabled = $('optAll').checked;
+    if (model.blocks.length === 0 && !$('optAll').checked) { $('tableWrap').hidden = true; $('legend').hidden = true; return; }
+    $('tableWrap').hidden = false; $('legend').hidden = false;
+    n = items.length > MAX_SCREEN_ROWS ? MAX_SCREEN_ROWS : items.length;
+    for (i = 0; i < n; i++) {
+      if (items[i] < 0) frag.appendChild(wideRow('gap', PD.count(-items[i], 'unchanged line', 'unchanged lines') + ' not shown'));
+      else frag.appendChild(rowEl(model.rows[items[i]]));
+    }
+    if (items.length > n) frag.appendChild(wideRow('more', 'The first ' + PD.fmt(n) + ' rows are shown here, out of ' + PD.fmt(items.length) + '. The text copies hold every change.'));
+    body.appendChild(frag);
+  }
+
+  function render() {
+    $('stale').hidden = true;
+    $('imgBox').hidden = true;
+    $('textBox').hidden = true;
+    setStatus('');
+    renderHeadings();
+    renderTable();
+    $('result').hidden = false;
+  }
+
+  // The picture is drawn by hand on a canvas, always in the light colors, because it ends up in a ticket.
+  function wrapWords(g, text, maxW) {
+    var words = text.split(' '), lines = [], line = '', i, t;
+    for (i = 0; i < words.length; i++) {
+      t = line ? line + ' ' + words[i] : words[i];
+      if (line && g.measureText(t).width > maxW) { lines.push(line); line = words[i]; } else line = t;
+    }
+    lines.push(line);
+    return lines;
+  }
+  function fit(g, text, maxW) {
+    var s = text;
+    if (g.measureText(s).width <= maxW) return s;
+    while (s.length > 1 && g.measureText(s + '...').width > maxW) s = s.slice(0, -1);
+    return s + '...';
+  }
+
+  function buildPicture() {
+    var P = PIC, C = P.c, model = cur.model, nm = names(), desc = PD.describe(model, nm[0], nm[1]);
+    var showRows = !(model.blocks.length === 0 && !$('optAll').checked), items = showRows ? currentItems() : [];
+    var F = {
+      mono: '13px ' + P.mono, num: '12px ' + P.mono, ui: '13px ' + P.ui, small: '12px ' + P.ui,
+      tiny: '11px ' + P.ui, bold: '600 12px ' + P.ui, title: '600 16px ' + P.ui
+    };
+    var mc = document.createElement('canvas').getContext('2d'), widths = new Map(), cw, i, j;
+    mc.font = F.mono;
+    cw = mc.measureText('0').width;
+    function chW(ch) {
+      var w = widths.get(ch);
+      if (w === undefined) { w = mc.measureText(ch).width; widths.set(ch, w); }
+      return w;
+    }
+
+    var longest = 0, shown = 0, row;
+    function tooLong() {
+      return new Error('No picture was made: ' + PD.count(shown, 'row is', 'rows are') + ' more than one image can hold. Show fewer unchanged lines around each change, or use one of the text copies.');
+    }
+    for (i = 0; i < items.length; i++) if (items[i] >= 0) shown++;
+    // Every row is at least one line high, so a result this long is turned away before any drawing work.
+    if (items.length * P.gapH > P.maxHeight) throw tooLong();
+    for (i = 0; i < items.length; i++) {
+      if (items[i] < 0) continue;
+      row = model.rows[items[i]];
+      if (row.a >= 0 && model.a.lines[row.a].length > longest) longest = model.a.lines[row.a].length;
+      if (row.b >= 0 && model.b.lines[row.b].length > longest) longest = model.b.lines[row.b].length;
+    }
+    var chars = longest + 1 < P.minChars ? P.minChars : longest + 1 > P.maxChars ? P.maxChars : longest + 1;
+    var textW = Math.ceil(chars * cw) + 2 * P.padX, innerW = textW - 2 * P.padX;
+    var W = 2 * P.pad + P.colChange + 2 * (P.colNum + textW), bodyW = W - 2 * P.pad;
+
+    // Cut one side of a row into drawn lines that fit the column.
+    function wrapSide(segs) {
+      var cells = [], col = 0, s, k, ch, n, sg;
+      mc.font = F.mono;
+      for (s = 0; s < segs.length; s++) {
+        sg = segs[s];
+        if (sg.g) { cells.push({ s: sg.s, w: mc.measureText(sg.s).width, m: sg.m, g: 1, sp: false }); col += sg.s.length; continue; }
+        for (k = 0; k < sg.s.length; k += ch.length) {
+          ch = String.fromCodePoint(sg.s.codePointAt(k));
+          if (ch === '\t') { n = P.tab - (col % P.tab); cells.push({ s: '    '.slice(0, n), w: n * cw, m: sg.m, g: 0, sp: true }); col += n; }
+          else { cells.push({ s: ch, w: chW(ch), m: sg.m, g: 0, sp: ch === ' ' }); col++; }
+        }
+      }
+      var lines = [], line = [], x = 0, lastBreak = -1, carry, cx, c, q;
+      for (k = 0; k < cells.length; k++) {
+        c = cells[k];
+        if (x + c.w > innerW + 0.5 && line.length) {
+          carry = [];
+          if (lastBreak >= 0 && lastBreak < line.length - 1) {
+            cx = 0;
+            for (q = lastBreak + 1; q < line.length; q++) cx += line[q].w;
+            if (cx < innerW * 0.5) carry = line.splice(lastBreak + 1);
+          }
+          lines.push(line); line = carry; x = 0; lastBreak = -1;
+          for (q = 0; q < line.length; q++) x += line[q].w;
+        }
+        line.push(c); x += c.w;
+        if (c.sp) lastBreak = line.length - 1;
+      }
+      lines.push(line);
+      // Join neighbors drawn the same way into runs.
+      return lines.map(function (ln) {
+        var runs = [], last = null, z;
+        for (z = 0; z < ln.length; z++) {
+          if (last && last.m === ln[z].m && last.g === ln[z].g) { last.s += ln[z].s; last.w += ln[z].w; }
+          else { last = { s: ln[z].s, w: ln[z].w, m: ln[z].m, g: ln[z].g }; runs.push(last); }
+        }
+        return runs;
+      });
+    }
+
+    var lay = [], bodyH = 0, it, L, R, why, whyLines, h;
+    for (i = 0; i < items.length; i++) {
+      it = items[i];
+      if (it < 0) { lay.push({ gap: -it, h: P.gapH }); bodyH += P.gapH; continue; }
+      row = model.rows[it];
+      L = row.a >= 0 ? wrapSide(segsOf(row, 'a')) : [];
+      R = row.b >= 0 ? wrapSide(segsOf(row, 'b')) : [];
+      why = whyOf(row); whyLines = [];
+      if (why) { mc.font = F.tiny; whyLines = wrapWords(mc, why, P.colChange - 2 * P.padX); }
+      h = Math.max(1, L.length, R.length, (row.t === PD.SAME ? 0 : 1) + whyLines.length) * P.lineH + 2 * P.padY;
+      lay.push({ row: row, L: L, R: R, why: whyLines, h: h });
+      bodyH += h;
+    }
+
+    mc.font = F.title;
+    var titleLines = wrapWords(mc, desc.title, bodyW).slice(0, 3);
+    mc.font = F.ui;
+    var sumLines = wrapWords(mc, desc.sentence, bodyW);
+    mc.font = F.small;
+    var noteLines = [];
+    for (i = 0; i < desc.notes.length; i++) noteLines = noteLines.concat(wrapWords(mc, desc.notes[i], bodyW));
+    var meta = 'Compared ' + cur.stamp.text;
+    var legend = [], lx = 0, ly = 0, lw;
+    if (showRows) {
+      for (i = 0; i < LEGEND.length; i++) {
+        lw = (LEGEND[i][0] === 'mk' ? 30 : 18) + mc.measureText(LEGEND[i][1]).width;
+        if (lx > 0 && lx + lw > bodyW) { lx = 0; ly++; }
+        legend.push({ kind: LEGEND[i][0], text: LEGEND[i][1], x: lx, line: ly });
+        lx += lw + 22;
+      }
+    }
+    var headerH = titleLines.length * 24 + 2 + sumLines.length * 20 + noteLines.length * 18 + 18 + (showRows ? (ly + 1) * 22 + 8 : 0);
+    var H = Math.ceil(P.pad + headerH + (showRows ? P.headH + bodyH + 1 : 0) + P.pad);
+
+    var scale = 2;
+    function fits(s) { return W * s <= P.maxSide && H * s <= P.maxHeight && W * s * H * s <= P.maxArea; }
+    if (!fits(2)) scale = 1;
+    if (!fits(scale)) throw tooLong();
+
+    var cv = document.createElement('canvas'), g, x0 = P.pad, y = P.pad;
+    cv.width = Math.round(W * scale); cv.height = Math.round(H * scale);
+    g = cv.getContext('2d');
+    g.scale(scale, scale);
+    g.textBaseline = 'alphabetic';
+    g.fillStyle = C.bg; g.fillRect(0, 0, W, H);
+
+    g.fillStyle = C.text; g.font = F.title;
+    for (i = 0; i < titleLines.length; i++) { g.fillText(fit(g, titleLines[i], bodyW), x0, y + 17); y += 24; }
+    y += 2;
+    g.font = F.ui;
+    for (i = 0; i < sumLines.length; i++) { g.fillText(fit(g, sumLines[i], bodyW), x0, y + 14); y += 20; }
+    g.font = F.small; g.fillStyle = C.muted;
+    for (i = 0; i < noteLines.length; i++) { g.fillText(fit(g, noteLines[i], bodyW), x0, y + 13); y += 18; }
+    g.fillText(meta, x0, y + 13); y += 18;
+
+    var out = { w: W, h: H, scale: scale, pixelW: cv.width, pixelH: cv.height, shown: shown, rows: [], cols: null };
+    if (showRows) {
+      for (i = 0; i < legend.length; i++) {
+        lx = x0 + legend[i].x; ly = y + legend[i].line * 22 + 5;
+        if (legend[i].kind === 'mk') {
+          g.fillStyle = C.delMark; g.fillRect(lx, ly, 12, 12);
+          g.fillStyle = C.insMark; g.fillRect(lx + 12, ly, 12, 12);
+          g.fillStyle = C.muted; g.fillText(legend[i].text, lx + 30, ly + 10);
+        } else {
+          g.fillStyle = legend[i].kind === 'del' ? C.delTint : C.insTint; g.fillRect(lx, ly, 12, 12);
+          g.fillStyle = C.line; g.fillRect(lx, ly, 12, 1); g.fillRect(lx, ly + 11, 12, 1); g.fillRect(lx, ly, 1, 12); g.fillRect(lx + 11, ly, 1, 12);
+          g.fillStyle = C.muted; g.fillText(legend[i].text, lx + 18, ly + 10);
+        }
+      }
+      y += (legend.length ? legend[legend.length - 1].line + 1 : 1) * 22 + 8;
+
+      var xNumA = x0 + P.colChange, xTextA = xNumA + P.colNum, xNumB = xTextA + textW, xTextB = xNumB + P.colNum, xEnd = xTextB + textW;
+      var top = y, word, tint, runs, rx, by, k, side;
+      out.cols = { change: x0, numA: xNumA, textA: xTextA, numB: xNumB, textB: xTextB, end: xEnd, textW: textW };
+      g.fillStyle = C.head; g.fillRect(x0, y, bodyW, P.headH);
+      g.fillStyle = C.text; g.font = F.bold;
+      g.fillText('Change', x0 + P.padX, y + 17);
+      g.fillText(fit(g, nm[0], innerW), xTextA + P.padX, y + 17);
+      g.fillText(fit(g, nm[1], innerW), xTextB + P.padX, y + 17);
+      g.textAlign = 'right';
+      g.fillText('Line', xTextA - P.padX, y + 17);
+      g.fillText('Line', xTextB - P.padX, y + 17);
+      g.textAlign = 'left';
+      g.fillStyle = C.rowLine; g.fillRect(xNumA, y, 1, P.headH); g.fillRect(xTextA, y, 1, P.headH); g.fillRect(xTextB, y, 1, P.headH);
+      g.fillStyle = C.line; g.fillRect(xNumB, y, 1, P.headH);
+      y += P.headH;
+
+      for (i = 0; i < lay.length; i++) {
+        it = lay[i];
+        if (it.gap) {
+          g.fillStyle = C.head; g.fillRect(x0, y, bodyW, it.h);
+          g.fillStyle = C.muted; g.font = F.small; g.textAlign = 'center';
+          g.fillText(PD.count(it.gap, 'unchanged line', 'unchanged lines') + ' not shown', x0 + bodyW / 2, y + 16);
+          g.textAlign = 'left';
+          out.rows.push({ y: y, h: it.h, t: -1 });
+        } else {
+          row = it.row;
+          for (k = 0; k < 2; k++) {
+            side = k ? 'b' : 'a';
+            tint = tintOf(row, side);
+            if (tint) {
+              g.fillStyle = tint === 'del' ? C.delTint : tint === 'ins' ? C.insTint : C.none;
+              g.fillRect(k ? xNumB : xNumA, y, P.colNum + textW, it.h);
+            }
+            if ((k ? row.b : row.a) < 0) continue;
+            g.font = F.num; g.fillStyle = C.muted; g.textAlign = 'right';
+            g.fillText(String((k ? row.b : row.a) + 1), (k ? xTextB : xTextA) - P.padX, y + P.padY + 13);
+            g.textAlign = 'left'; g.font = F.mono;
+            runs = k ? it.R : it.L;
+            for (j = 0; j < runs.length; j++) {
+              rx = (k ? xTextB : xTextA) + P.padX; by = y + P.padY + j * P.lineH;
+              for (word = 0; word < runs[j].length; word++) {
+                if (runs[j][word].m) { g.fillStyle = k ? C.insMark : C.delMark; g.fillRect(rx, by, runs[j][word].w, P.lineH); }
+                g.fillStyle = runs[j][word].g ? (k ? C.insWord : C.delWord) : C.text;
+                g.fillText(runs[j][word].s, rx, by + 13);
+                rx += runs[j][word].w;
+              }
+            }
+          }
+          if (row.t !== PD.SAME) {
+            g.font = F.bold;
+            g.fillStyle = row.t === PD.REMOVED ? C.delWord : row.t === PD.ADDED ? C.insWord : C.text;
+            g.fillText(WORDS[row.t], x0 + P.padX, y + P.padY + 13);
+            g.font = F.tiny; g.fillStyle = C.muted;
+            for (j = 0; j < it.why.length; j++) g.fillText(it.why[j], x0 + P.padX, y + P.padY + 13 + (j + 1) * P.lineH - 2);
+          }
+          g.fillStyle = C.rowLine; g.fillRect(xNumA, y, 1, it.h); g.fillRect(xTextA, y, 1, it.h); g.fillRect(xTextB, y, 1, it.h);
+          g.fillStyle = C.line; g.fillRect(xNumB, y, 1, it.h);
+          out.rows.push({ y: y, h: it.h, t: row.t });
+        }
+        y += it.h;
+        g.fillStyle = C.rowLine; g.fillRect(x0, y - 1, bodyW, 1);
+      }
+      g.fillStyle = C.line;
+      g.fillRect(x0, top, bodyW, 1); g.fillRect(x0, y, bodyW, 1); g.fillRect(x0, top, 1, y - top + 1); g.fillRect(xEnd - 1, top, 1, y - top + 1);
+      g.fillRect(x0, top + P.headH - 1, bodyW, 1);
+    }
+    out.canvas = cv;
+    PD.lastPicture = { w: out.w, h: out.h, scale: out.scale, pixelW: out.pixelW, pixelH: out.pixelH, shown: out.shown, rows: out.rows, cols: out.cols };
+    return out;
+  }
+
+  function canvasBlob(cv) {
+    return new Promise(function (resolve, reject) {
+      cv.toBlob(function (blob) {
+        if (blob) resolve(blob);
+        else reject(new Error('No picture was made: the browser could not turn the drawing into an image. Show fewer unchanged lines around each change, or use one of the text copies.'));
+      }, 'image/png');
+    });
+  }
+  function pictureWords(pic) {
+    return PD.fmt(pic.pixelW) + ' by ' + PD.fmt(pic.pixelH) + ' pixels' + (pic.scale === 2 ? '' : ', drawn at normal size and not double because the result is long');
+  }
+  function showPicture(blob) {
+    if (pictureUrl) URL.revokeObjectURL(pictureUrl);
+    pictureUrl = URL.createObjectURL(blob);
+    $('imgOut').src = pictureUrl;
+    $('imgBox').hidden = false;
+  }
+
+  function copyImage() {
+    var pic, blobP, sent;
+    $('textBox').hidden = true;
+    try { pic = buildPicture(); } catch (e) { $('imgBox').hidden = true; setStatus(e.message); return; }
+    blobP = canvasBlob(pic.canvas);
+    function onPage(why) {
+      blobP.then(function (blob) {
+        showPicture(blob);
+        setStatus('The browser did not put the picture on the clipboard (' + why + '). It is shown below, ' + pictureWords(pic) + ': right-click it and choose Copy image.');
+      }, function (e) { $('imgBox').hidden = true; setStatus(e.message); });
+    }
+    function copied() {
+      $('imgBox').hidden = true;
+      setStatus('Picture copied to the clipboard, ' + pictureWords(pic) + '. Paste it into the ticket.');
+    }
+    function refused(e) { onPage(e && e.name ? e.name : 'refused'); }
+    if (!(navigator.clipboard && navigator.clipboard.write && typeof ClipboardItem === 'function')) { onPage('this page has no picture clipboard here'); return; }
+    // Newer browsers take the picture while it is still being made. Older ones want it finished first.
+    try { sent = navigator.clipboard.write([new ClipboardItem({ 'image/png': blobP })]); }
+    catch (e) {
+      blobP.then(function (blob) { return navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); }).then(copied, refused);
+      return;
+    }
+    sent.then(copied, refused);
+  }
+
+  function safeName(s) {
+    var t = s.replace(/[^A-Za-z0-9._-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40);
+    return t || 'text';
+  }
+
+  function saveImage() {
+    var pic;
+    $('textBox').hidden = true;
+    try { pic = buildPicture(); } catch (e) { setStatus(e.message); return; }
+    canvasBlob(pic.canvas).then(function (blob) {
+      var nm = names(), file = safeName(nm[0]) + '_vs_' + safeName(nm[1]) + '_' + stamp(new Date()).file + '.png';
+      var url = URL.createObjectURL(blob), a = document.createElement('a');
+      a.href = url; a.download = file;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 60000);
+      setStatus('Picture download started: ' + file + ', ' + pictureWords(pic) + '.');
+    }, function (e) { setStatus(e.message); });
+  }
+
+  function copyText(kind, label) {
+    var nm = names(), text = PD.textReport(cur.model, nm[0], nm[1], kind), size = PD.count(text.length, 'character', 'characters');
+    $('imgBox').hidden = true;
+    function older() {
+      var box = $('textOut'), ok = false;
+      box.value = text;
+      $('textBox').hidden = false;
+      box.focus(); box.select();
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      if (ok) { $('textBox').hidden = true; setStatus(label + ' copied with the older copy command, ' + size + '.'); }
+      else setStatus('The browser did not allow the copy. ' + label + ' is selected in the box below, ' + size + ': press Ctrl+C.');
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () {
+        $('textBox').hidden = true;
+        setStatus(label + ' copied to the clipboard, ' + size + '.');
+      }, older);
+    } else older();
+  }
+
+  function swapSides() {
+    var A = sides.a, B = sides.b, ta = A.text.value, na = A.name.value.trim(), nb = B.name.value.trim(), t;
+    A.text.value = B.text.value; B.text.value = ta;
+    t = A.fileText; A.fileText = B.fileText; B.fileText = t;
+    t = A.fileInfo; A.fileInfo = B.fileInfo; B.fileInfo = t;
+    t = A.note; A.note = B.note; B.note = t;
+    A.name.value = (!nb || nb === B.def) ? A.def : nb;
+    B.name.value = (!na || na === A.def) ? B.def : na;
+    updateCaption(A); updateCaption(B);
+    if (cur) compareNow();
+  }
+
+  function wire(s) {
+    s.name = $('name' + s.id); s.text = $('text' + s.id); s.cap = $('cap' + s.id); s.file = $('file' + s.id); s.pane = $('pane' + s.id);
+    s.text.addEventListener('input', function () { s.fileText = null; s.fileInfo = null; s.note = ''; captionSoon(s); markStale(); });
+    s.name.addEventListener('input', function () { if (cur) renderHeadings(); });
+    $('open' + s.id).addEventListener('click', function () { s.file.value = ''; s.file.click(); });
+    s.file.addEventListener('change', function () { if (s.file.files && s.file.files[0]) loadFile(s, s.file.files[0]); });
+    $('clear' + s.id).addEventListener('click', function () {
+      s.text.value = ''; s.fileText = null; s.fileInfo = null; s.note = '';
+      updateCaption(s); markStale(); s.text.focus();
+    });
+    s.pane.addEventListener('dragover', function (e) { if (hasFiles(e)) { e.preventDefault(); s.pane.classList.add('drop'); } });
+    s.pane.addEventListener('dragleave', function () { s.pane.classList.remove('drop'); });
+    s.pane.addEventListener('drop', function (e) {
+      s.pane.classList.remove('drop');
+      if (!hasFiles(e)) return;
+      e.preventDefault(); e.stopPropagation();
+      if (e.dataTransfer.files && e.dataTransfer.files[0]) loadFile(s, e.dataTransfer.files[0]);
+    });
+  }
+
+  wire(sides.a); wire(sides.b);
+  LEGEND.forEach(function (item) {
+    var box = el('span', 'item');
+    if (item[0] === 'mk') { box.appendChild(el('span', 'sw sw-mkd')); box.appendChild(el('span', 'sw sw-mki')); }
+    else box.appendChild(el('span', 'sw sw-' + item[0]));
+    box.appendChild(document.createTextNode(item[1]));
+    $('legend').appendChild(box);
+  });
+
+  // A file dropped outside the two boxes must not make the browser leave this page.
+  window.addEventListener('dragover', function (e) { if (hasFiles(e)) e.preventDefault(); });
+  window.addEventListener('drop', function (e) { if (hasFiles(e)) e.preventDefault(); });
+
+  $('compare').addEventListener('click', compareNow);
+  $('swap').addEventListener('click', swapSides);
+  $('optSpace').addEventListener('change', function () { if (cur) compareNow(); });
+  $('optCase').addEventListener('change', function () { if (cur) compareNow(); });
+  $('optContext').addEventListener('input', function () { if (cur) renderTable(); });
+  $('optAll').addEventListener('change', function () { if (cur) renderTable(); else $('optContext').disabled = $('optAll').checked; });
+  $('copyImage').addEventListener('click', copyImage);
+  $('saveImage').addEventListener('click', saveImage);
+  $('copyJira').addEventListener('click', function () { copyText('jira', 'Jira wiki markup'); });
+  $('copyMd').addEventListener('click', function () { copyText('markdown', 'Markdown'); });
+  $('copyPlain').addEventListener('click', function () { copyText('plain', 'Plain text'); });
+  document.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); compareNow(); }
+  });
+})();
+</script>
+</body>
+</html>
