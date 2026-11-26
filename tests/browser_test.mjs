@@ -1,5 +1,6 @@
 // Browser test. It opens pastediff.html from disk in a headless browser and uses it the way a person would:
-// real clicks, typed text, Ctrl+Enter, the file picker, a dropped file, every copy button.
+// real clicks, typed text, Ctrl+Enter, the file picker, a dropped file, every copy button, the Tab key.
+// It also measures the layout at four window widths and takes a picture of the page at each.
 // Run: node tests/browser_test.mjs <scratch folder>
 // The clipboard calls of the page are replaced with stand-ins before the page loads, so the system clipboard is never touched.
 import { spawnSync } from "node:child_process";
@@ -155,7 +156,7 @@ try {
   await compare(page, "key");
   check("compare: Ctrl+Enter runs it and the summary is in plain words", (await page.eval(text("summary"))) === EXPECT.sentence, await page.eval(text("summary")));
   check("compare: the title and the column headings carry the two names", (await page.eval(text("resTitle"))) === "Comparison of Before and After"
-    && same(await page.eval(`[...document.querySelectorAll("#diff th")].map((t) => t.textContent)`), ["Change", "Line", "Before", "Line", "After"]));
+    && same(await page.eval(`[...document.querySelectorAll("#diff th")].map((t) => t.textContent)`), ["change", "line", "Before", "line", "After"]));
   const rows = await page.eval(READ_ROWS);
   check("compare: the rows, their labels and their line numbers", same(rows, EXPECT.rows), J(rows));
   const marks = await page.eval(READ_MARKS);
@@ -170,9 +171,11 @@ try {
     && (await page.eval(`document.images.length`)) === 1 && (await page.eval("document.title")) === "Paste Diff" && log.dialogs.length === 0
     && gotTexts.some((g) => g[0] === '<img src=x onerror="alert(1)">' && g[1] === '<img src=x onerror="alert(2)">')
     && gotTexts.some((g) => g[0] === '<script>document.title="pwned"</script>'), `images in the page: ${await page.eval("document.images.length")} (the empty picture holder)`);
-  check("legend: three lines of plain words", same(await page.eval(`[...document.querySelectorAll("#legend .item")].map((s) => s.textContent)`),
-    ["Red, left side: text that was taken out or replaced", "Green, right side: text that was added or put in its place", "Darker shade: the exact characters that differ"]));
-  await fullShot(page, path.join(SCRATCH, "screen_fixture_light.png"));
+  check("legend: one line of three short entries, each with its full wording as a tip",
+    same(await page.eval(`[...document.querySelectorAll("#legend .item")].map((s) => s.textContent)`), ["red, left: taken out or replaced", "green, right: added or put in", "darker: the exact characters"])
+    && same(await page.eval(`[...document.querySelectorAll("#legend .item")].map((s) => s.title)`),
+      ["Red, left side: text that was taken out or replaced", "Green, right side: text that was added or put in its place", "Darker shade: the exact characters that differ"]));
+  await fullShot(page, path.join(SCRATCH, "screen_fixture.png"));
 
   // ---- the three text forms, through the copy buttons
   for (const [btn, kind, label] of [["copyJira", "jira", "Jira wiki markup"], ["copyMd", "markdown", "Markdown"], ["copyPlain", "plain", "Plain text"]]) {
@@ -599,32 +602,230 @@ try {
     await closePage(b, p4);
   }
 
-  // ================================================================ the dark variant of the page, for a look
+  // ================================================================ the setting of the system, light or dark, changes nothing
   {
-    const p3 = await newPage(b);
-    await p3.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
-    await p3.send("Page.addScriptToEvaluateOnNewDocument", { source: STUBS });
-    await p3.goto(URL_);
-    await p3.click(`document.getElementById("textA")`);
-    await setText(p3, "textA", BEFORE);
-    await p3.click(`document.getElementById("textB")`);
-    await setText(p3, "textB", AFTER);
-    await compare(p3);
-    await fullShot(p3, path.join(SCRATCH, "screen_fixture_dark.png"));
-    await p3.click(`document.getElementById("copyImage")`);
-    await p3.waitFor("__clip.images.length === 1", 15000, "the picture from the dark page");
-    const pd = decodePng(Buffer.from(await p3.eval("__clip.images[0].b64"), "base64"));
-    const lightPng = decodePng(fs.readFileSync(path.join(SCRATCH, "picture_fixture.png")));
-    const lp3 = await p3.eval("PD.lastPicture");
-    // The line with the time of the comparison can differ by a minute, so the table is compared, from its heading row down.
-    let differ = pd.width !== lightPng.width || pd.height !== lightPng.height ? -1 : 0;
-    if (differ === 0) {
-      for (let y = Math.round((lp3.rows[0].y - 26) * lp3.scale); y < pd.height; y++)
-        for (let x = 0; x < pd.width; x++) { const a = pd.at(x, y), c = lightPng.at(x, y); if (a[0] !== c[0] || a[1] !== c[1] || a[2] !== c[2]) differ++; }
+    const seen = [];
+    for (const scheme of ["light", "dark"]) {
+      const p3 = await newPage(b);
+      await p3.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
+      await p3.send("Page.addScriptToEvaluateOnNewDocument", { source: STUBS });
+      await p3.goto(URL_);
+      await p3.click(`document.getElementById("textA")`);
+      await setText(p3, "textA", BEFORE);
+      await p3.click(`document.getElementById("textB")`);
+      await setText(p3, "textB", AFTER);
+      await compare(p3);
+      await p3.click(`document.getElementById("copyImage")`);
+      await p3.waitFor("__clip.images.length === 1", 15000, "the picture from the page under a " + scheme + " system");
+      const pd = decodePng(Buffer.from(await p3.eval("__clip.images[0].b64"), "base64"));
+      const first = decodePng(fs.readFileSync(path.join(SCRATCH, "picture_fixture.png")));
+      const lp3 = await p3.eval("PD.lastPicture");
+      // The line with the time of the comparison can differ by a minute, so the table is compared, from its heading row down.
+      let differ = pd.width !== first.width || pd.height !== first.height ? -1 : 0;
+      if (differ === 0) {
+        for (let y = Math.round((lp3.rows[0].y - 26) * lp3.scale); y < pd.height; y++)
+          for (let x = 0; x < pd.width; x++) { const a = pd.at(x, y), c = first.at(x, y); if (a[0] !== c[0] || a[1] !== c[1] || a[2] !== c[2]) differ++; }
+      }
+      seen.push({ system: scheme, page: await p3.eval(`getComputedStyle(document.body).backgroundColor`), text: await p3.eval(`getComputedStyle(document.body).color`), picture: `${pd.width} by ${pd.height}`, pixelsThatDiffer: differ });
+      await closePage(b, p3);
     }
-    check("dark page: the page follows the dark setting and its picture has the same light table, pixel for pixel",
-      (await p3.eval(`getComputedStyle(document.body).backgroundColor`)) === "rgb(28, 31, 35)" && differ === 0, `${pd.width} by ${pd.height} pixels, ${differ} pixels differ`);
-    await closePage(b, p3);
+    check("system setting: under a light and under a dark system the page is the same dark terminal look, and its picture has the same light table, pixel for pixel",
+      seen.length === 2 && seen.every((x) => x.page === "rgb(30, 30, 46)" && x.text === "rgb(205, 214, 244)" && x.pixelsThatDiffer === 0), J(seen));
+  }
+
+  // ================================================================ the layout, measured at four window widths
+  {
+    const MEASURE = `(() => {
+      const box = (e) => { if (!e || e.hidden || e.closest("[hidden]")) return null; const r = e.getBoundingClientRect(); return { x: r.left, y: r.top + scrollY, w: r.width, h: r.height, r: r.right, b: r.bottom + scrollY }; };
+      const probe = document.createElement("span");
+      probe.style.cssText = "position:absolute;visibility:hidden;width:1ch;height:1lh";
+      document.body.appendChild(probe);
+      const cell = { ch: probe.getBoundingClientRect().width, lh: probe.getBoundingClientRect().height };
+      probe.remove();
+      const out = {};
+      for (const id of ["paneA", "paneB", "nameA", "nameB", "openA", "clearA", "openB", "clearB", "textA", "textB", "capA", "capB", "compare", "swap", "optSpace", "optCase", "optContext", "optAll",
+        "result", "resTitle", "summary", "copyImage", "copyMd", "copyJira", "copyPlain", "saveImage", "legend", "diff"]) out[id] = box(document.getElementById(id));
+      out.key = box(document.querySelector(".cmdline .key"));
+      out.firstRow = box(document.querySelector("#rows tr"));
+      return { cell, box: out, innerW: innerWidth, innerH: innerHeight, scrollW: document.documentElement.scrollWidth, scrollY };
+    })()`;
+    const mid = (r) => r.y + r.h / 2;
+    const near = (x, y, by = 1.5) => Math.abs(x - y) <= by;
+    const CMD = ["compare", "key", "swap", "optSpace", "optCase", "optContext", "optAll"];
+    const table = [];
+    let pageAt1440 = null;
+    for (const W of [1920, 1440, 1280, 1024]) {
+      const pl = await newPage(b);
+      const logL = { console: [], requests: [], ids: [], failed: [], dialogs: [], choosers: [] };
+      watch(pl, logL);
+      await pl.send("Emulation.setDeviceMetricsOverride", { width: W, height: 1080, deviceScaleFactor: 1, mobile: false });
+      await pl.send("Page.addScriptToEvaluateOnNewDocument", { source: STUBS });
+      await pl.goto(URL_);
+      const shot = async (name) => { const r = await pl.send("Page.captureScreenshot", { format: "png" }); fs.writeFileSync(path.join(SCRATCH, name), Buffer.from(r.data, "base64")); };
+      const m0 = await pl.eval(MEASURE);
+      await shot(`layout_w${W}_start.png`);
+      await pl.click(`document.getElementById("textA")`);
+      await setText(pl, "textA", BEFORE);
+      await pl.click(`document.getElementById("textB")`);
+      await setText(pl, "textB", AFTER);
+      await sleep(350);
+      await compare(pl);
+      const m1 = await pl.eval(MEASURE);
+      await pl.eval("window.scrollTo(0, 0)");
+      await sleep(100);
+      await shot(`layout_w${W}_result.png`);
+      const B0 = m0.box, B1 = m1.box, lh = m1.cell.lh;
+      const lines = Object.fromEntries(CMD.map((id) => [id, Math.round((B1[id].y - B1.compare.y) / lh) + 1]));
+      const row = {
+        width: W, cell: `${m1.cell.ch} by ${lh}`,
+        noSideScroll: m0.scrollW <= m0.innerW && m1.scrollW <= m1.innerW,
+        sideBySide: B1.paneA.r <= B1.paneB.x + 0.5 && near(B1.paneA.y, B1.paneB.y, 0.5) && near(B1.paneA.h, B1.paneB.h, 0.5) && near(B1.paneA.w, B1.paneB.w, 1),
+        textRows: [B0.textA.h / lh, B0.textB.h / lh],
+        commandLine: lines,
+        onTopBorder: ["nameA", "openA", "clearA"].every((id) => near(mid(B1[id]), B1.paneA.y + lh / 2)) && ["nameB", "openB", "clearB"].every((id) => near(mid(B1[id]), B1.paneB.y + lh / 2))
+          && near(mid(B1.resTitle), B1.result.y + lh / 2),
+        onBottomBorder: near(mid(B1.capA), B1.paneA.b - lh / 2) && near(mid(B1.capB), B1.paneB.b - lh / 2) && near(mid(B0.capA), B0.paneA.b - lh / 2),
+        resultTop: Math.round(B1.result.y), firstRowTop: Math.round(B1.firstRow.y), scrolledTo: Math.round(B1.result.y - m1.scrollY),
+        quiet: logL.console.length === 0,
+      };
+      table.push(row);
+      if (W === 1440) pageAt1440 = pl; else await closePage(b, pl);
+    }
+    facts.layout = table;
+    const all = (f) => table.every(f);
+    check("layout: at 1920, 1440, 1280 and 1024 px wide nothing runs off the side, with and without a result", all((r) => r.noSideScroll), J(table.map((r) => [r.width, r.noSideScroll, r.cell])));
+    check("layout: the two boxes sit side by side, the same size, each with 10 lines of text", all((r) => r.sideBySide && r.textRows[0] === 10 && r.textRows[1] === 10), J(table.map((r) => [r.width, r.sideBySide, r.textRows])));
+    check("layout: Compare, its key, Swap and the four options sit on one line at every width", all((r) => Object.values(r.commandLine).every((n) => n === 1)), J(table.map((r) => [r.width, r.commandLine])));
+    check("layout: the names and the open and clear buttons sit on the top border of their box, the comparison title on the top border of the result, the captions on the bottom border",
+      all((r) => r.onTopBorder && r.onBottomBorder), J(table.map((r) => [r.width, r.onTopBorder, r.onBottomBorder])));
+    check("layout: with the page at its top, the result box and the first row of its table start inside a screen 1080 px tall",
+      all((r) => r.resultTop < 1080 && r.firstRowTop < 1080 && r.quiet), J(table.map((r) => [r.width, "box at " + r.resultTop, "first row at " + r.firstRowTop])));
+
+    // ---- a short window, where the result starts below what is on screen: Compare must bring it to the top
+    {
+      const ps = await newPage(b);
+      await ps.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 600, deviceScaleFactor: 1, mobile: false });
+      await ps.send("Page.addScriptToEvaluateOnNewDocument", { source: STUBS });
+      await ps.goto(URL_);
+      await ps.click(`document.getElementById("textA")`);
+      await setText(ps, "textA", BEFORE);
+      await ps.click(`document.getElementById("textB")`);
+      await setText(ps, "textB", AFTER);
+      await ps.eval("window.scrollTo(0, 0)");
+      await compare(ps);
+      await sleep(100);
+      const top = await ps.eval(`document.getElementById("result").getBoundingClientRect().top`), y = await ps.eval("scrollY");
+      check("layout: in a window 600 px tall, Compare scrolls the page so the result box starts at the top of the window", Math.abs(top) <= 1 && y > 200,
+        `the result box is ${Math.round(top)} px from the top of the window after the page scrolled ${Math.round(y)} px`);
+      await closePage(b, ps);
+    }
+
+    // ---- other fonts have other widths. The font is scaled so that one character is 7.7, 8.25, 8.8 and 9.6 px wide.
+    {
+      const seen = [];
+      for (const W of [1920, 1024]) for (const size of [12.84, 13.75, 14.67, 16]) {
+        const pc = await newPage(b);
+        await pc.send("Emulation.setDeviceMetricsOverride", { width: W, height: 1080, deviceScaleFactor: 1, mobile: false });
+        await pc.send("Page.addScriptToEvaluateOnNewDocument", { source: STUBS });
+        await pc.goto(URL_);
+        await pc.eval(`document.documentElement.style.setProperty("--font-size", "${size}px")`);
+        await pc.click(`document.getElementById("textA")`);
+        await setText(pc, "textA", BEFORE);
+        await pc.click(`document.getElementById("textB")`);
+        await setText(pc, "textB", AFTER);
+        await sleep(350);
+        await compare(pc);
+        const m = await pc.eval(MEASURE), B = m.box, lh = m.cell.lh;
+        seen.push({ width: W, cell: Math.round(m.cell.ch * 100) / 100,
+          ok: m.scrollW <= m.innerW && B.paneA.r <= B.paneB.x + 0.5 && near(B.paneA.y, B.paneB.y, 0.5) && near(B.paneA.h, B.paneB.h, 0.5) && near(B.paneA.w, B.paneB.w, 1)
+            && ["nameA", "openA", "clearA"].every((id) => near(mid(B[id]), B.paneA.y + lh / 2)) && near(mid(B.resTitle), B.result.y + lh / 2)
+            && near(mid(B.capA), B.paneA.b - lh / 2) && near(mid(B.capB), B.paneB.b - lh / 2) && B.textA.h / lh === 10,
+          commandLines: Math.max(...CMD.map((id) => Math.round((B[id].y - B.compare.y) / lh) + 1)) });
+        await closePage(b, pc);
+      }
+      facts.cells = seen;
+      check("layout: with a character 7.7, 8.25, 8.8 or 9.6 px wide, as other fonts have it, nothing runs off the side, the boxes stay side by side and the captions stay on their borders",
+        seen.length === 8 && seen.every((x) => x.ok), J(seen.map((x) => [x.width, x.cell, x.ok, "command line on " + x.commandLines + (x.commandLines === 1 ? " line" : " lines")])));
+    }
+
+    // ---- the look, read from the page at 1440 px
+    const pl = pageAt1440;
+    const look = await pl.eval(`(() => {
+      const cs = (e, p) => getComputedStyle(e, p || null);
+      const rgb = (v) => { const m = v.match(/^rgba?\\(([^)]+)\\)$/), k = v.match(/^color\\(srgb ([^)]+)\\)$/);
+        if (m) { const p = m[1].split(/[ ,/]+/).map(Number); return p.length > 3 && p[3] === 0 ? null : p.slice(0, 3); }
+        if (k) return k[1].split(/[ /]+/).slice(0, 3).map((x) => Math.round(Number(x) * 255));
+        return null; };
+      const lum = (c) => { const f = c.map((x) => { x /= 255; return x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4); }); return 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2]; };
+      const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+      const page = rgb(cs(document.body).backgroundColor), text = rgb(cs(document.body).color);
+      const buttons = [...document.querySelectorAll("button")].map((b) => ({ id: b.id, words: b.textContent, tip: b.title, bg: rgb(cs(b).backgroundColor) }));
+      const cell = (sel) => { const e = document.querySelector(sel); return e ? { bg: rgb(cs(e).backgroundColor), fg: rgb(cs(e).color) } : null; };
+      const del = cell("#rows td.txt.del"), ins = cell("#rows td.txt.ins"), mkd = cell("#rows td.del .mk"), mki = cell("#rows td.ins .mk"), none = cell("#rows td.txt.none");
+      const cells = [...document.querySelectorAll("#diff th, #diff td")];
+      const borders = cells.filter((e) => ["Top", "Right", "Bottom", "Left"].some((s) => parseFloat(cs(e)["border" + s + "Width"]) > 0)).length;
+      const lines = cells.filter((e) => cs(e, "::before").content !== "none" || cs(e, "::after").content !== "none").length;
+      const w = (t) => { const s = document.createElement("span"); s.textContent = t; s.style.visibility = "hidden"; document.body.appendChild(s); const x = s.getBoundingClientRect().width; s.remove(); return x; };
+      return { theme: document.documentElement.getAttribute("data-webtui-theme"), page, text, buttons, del, ins, mkd, mki, none, cellCount: cells.length, borders, lines,
+        contrast: { tintDel: ratio(text, del.bg), tintIns: ratio(text, ins.bg), markDel: ratio(mkd.fg, mkd.bg), markIns: ratio(mki.fg, mki.bg), plain: ratio(text, page) },
+        mono: [w("iiiiiiiiii"), w("WWWWWWWWWW")], sizes: [...new Set([...document.querySelectorAll("body *")].filter((e) => e.getClientRects().length && !e.closest("#imgBox")).map((e) => cs(e).fontSize))],
+        options: [...document.querySelectorAll(".cmdline .opt")].map((l) => [l.textContent.trim().split(/\\s*\\n\\s*/)[0], l.title]),
+        optionWords: [...document.querySelectorAll("#optSpace option")].map((o) => [o.value, o.textContent, o.title]),
+        key: [document.querySelector(".cmdline .key").textContent, document.querySelector(".cmdline .key").title],
+        top: [document.querySelector(".topline h1").textContent.trim(), document.querySelector(".topline .about").textContent], paragraphs: document.querySelectorAll(".topline ~ p.lede, .lede").length };
+    })()`);
+    facts.look = look;
+    const eq = (x, y) => !!x && !!y && x[0] === y[0] && x[1] === y[1] && x[2] === y[2];
+    const filled = look.buttons.filter((x) => x.bg && !eq(x.bg, look.page));
+    check("look: the page carries the Catppuccin Mocha colors, one font size and a font whose characters are all one width",
+      look.theme === "catppuccin-mocha" && eq(look.page, [30, 30, 46]) && eq(look.text, [205, 214, 244]) && look.sizes.length === 1 && look.mono[0] === look.mono[1], J([look.theme, look.page, look.text, look.sizes, look.mono]));
+    check("look: Compare is the only filled button, in the blue of the theme",
+      filled.length === 1 && filled[0].id === "compare" && eq(filled[0].bg, [137, 180, 250]) && look.buttons.length === 11, J(look.buttons.map((x) => [x.id, x.bg])));
+    check("look: every button is a short word and carries its full wording as a tip",
+      same(look.buttons.map((x) => [x.id, x.words, x.tip]), [["openA", "open", "Open a file from disk"], ["clearA", "clear", "Empty this box"], ["openB", "open", "Open a file from disk"], ["clearB", "clear", "Empty this box"],
+        ["compare", "compare", "Compare the two texts"], ["swap", "swap", "Swap the two sides"], ["copyImage", "image", "Copy the comparison as a picture"], ["copyMd", "markdown", "Copy as Markdown"],
+        ["copyJira", "jira wiki", "Copy as Jira wiki markup"], ["copyPlain", "text", "Copy as plain text"], ["saveImage", "png", "Save the picture as a PNG file"]]), J(look.buttons.map((x) => [x.id, x.words, x.tip])));
+    check("look: the four options are short words with their full wording as a tip, and the key for Compare is named beside it",
+      same(look.options, [["spacing", "How spaces and tabs are compared"], ["ignore case", "Ignore upper and lower case"], ["context", "Unchanged lines shown around each change"], ["every line", "Show every line, changed or not"]])
+      && same(look.optionWords, [["exact", "exact", "Compare spaces and tabs exactly"], ["ends", "ignore at start and end", "Ignore spacing at the start and end of lines"], ["all", "ignore all", "Ignore all spacing"]])
+      && same(look.key, ["ctrl+enter", "Ctrl+Enter also compares"]), J([look.options, look.optionWords, look.key]));
+    check("look: the top of the page is one line, the name with the version and one phrase, and no paragraph of instructions",
+      look.top[0] === "pastediff 2.0" && look.top[1] === "runs in this page only: nothing is sent, nothing is saved" && look.paragraphs === 0, J(look.top));
+    check("look: the table has no cell borders and no drawn lines between cells", look.borders === 0 && look.lines === 0 && look.cellCount > 50, `${look.cellCount} cells read, ${look.borders} with a border, ${look.lines} with a drawn line`);
+    check("look: removed text is tinted with the red of the theme and added text with its green, the exact characters in a darker shade, and the empty side darker than the page",
+      !!look.del.bg && !!look.ins.bg && look.del.bg[0] > look.del.bg[1] && look.ins.bg[1] > look.ins.bg[0] && !eq(look.mkd.bg, look.del.bg) && !eq(look.mki.bg, look.ins.bg)
+      && look.mkd.bg[0] > look.del.bg[0] && look.mki.bg[1] > look.ins.bg[1] && !!look.none.bg && !eq(look.none.bg, look.page),
+      J({ red: look.del.bg, redMark: look.mkd.bg, green: look.ins.bg, greenMark: look.mki.bg, emptySide: look.none.bg, page: look.page }));
+    check("look: text stays readable on every tint, at a contrast of 4.5 to 1 or more", Object.values(look.contrast).every((x) => x >= 4.5), J(Object.fromEntries(Object.entries(look.contrast).map(([k, v]) => [k, Math.round(v * 100) / 100]))));
+
+    // ---- the keyboard: the Tab key reaches every control in order, and each one shows where the focus is
+    const ORDER = ["nameA", "openA", "clearA", "textA", "nameB", "openB", "clearB", "textB", "compare", "swap", "optSpace", "optCase", "optContext", "optAll", "copyImage", "copyMd", "copyJira", "copyPlain", "saveImage"];
+    const SIG = (id) => `(() => { const e = document.getElementById(${J(id)}), c = getComputedStyle(e), q = getComputedStyle(e, "::before"), pane = e.closest(".pane");
+      return [c.backgroundColor, c.color, c.boxShadow, c.textDecorationLine, c.fontWeight, q.color, q.backgroundColor, pane ? getComputedStyle(pane, "::before").borderTopColor : ""].join(" / "); })()`;
+    await pl.eval(`(() => { if (document.activeElement) document.activeElement.blur(); window.scrollTo(0, 0); })()`);
+    const plain = {};
+    for (const id of ORDER) plain[id] = await pl.eval(SIG(id));
+    await pl.eval(`document.getElementById("nameA").focus()`);
+    await pl.key("Tab", "Tab", 9, 8);
+    const walk = [];
+    let swapped = null;
+    for (const id of ORDER) {
+      await pl.key("Tab", "Tab", 9);
+      const at = await pl.eval("document.activeElement.id");
+      walk.push({ want: id, at, marked: at === id && (await pl.eval(`document.activeElement.matches(":focus-visible")`)) && (await pl.eval(SIG(id))) !== plain[id] });
+      if (id === "swap" && at === "swap") {
+        // Enter on the focused button presses it.
+        const n = await pl.eval(`document.getElementById("result").dataset.run`);
+        for (const type of ["keyDown", "keyUp"])
+          await pl.send("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) });
+        await pl.waitFor(`document.getElementById("result").dataset.run !== ${J(n)}`, 20000, "the comparison after Swap by the keyboard");
+        swapped = (await pl.eval(`document.getElementById("textA").value`)) === AFTER && (await pl.eval(`document.getElementById("textB").value`)) === BEFORE && (await pl.eval("document.activeElement.id")) === "swap";
+      }
+    }
+    check("keyboard: the Tab key reaches all 19 controls in the order they are read, and each shows a focus mark",
+      walk.every((x) => x.at === x.want && x.marked), J(walk.filter((x) => x.at !== x.want || !x.marked).slice(0, 4)) + " " + walk.map((x) => x.at).join(" "));
+    check("keyboard: Enter on the focused Swap button swaps the two sides", swapped === true);
+    await closePage(b, pl);
   }
   exitCode = failed ? 1 : 0;
 } catch (e) {

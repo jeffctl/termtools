@@ -1,6 +1,7 @@
 // Static check of pastediff.html, read as text. It looks for what must not be in the file:
 // pictographs, long dashes, semicolons in comments or in text a person reads, addresses of outside hosts,
 // calls that store or send anything, and calls that turn text into page markup.
+// It also checks that the WebTUI block in the style is the one THIRD_PARTY_NOTICES.md names, untouched.
 // Run: node tests/static_check.mjs [record file]
 // With a record file, it also checks that the record uses hyphen lists only and carries the md5 of the page.
 import crypto from "node:crypto";
@@ -62,9 +63,23 @@ const readAttrs = attrs.filter((a) => a.value !== CSP);
 // ---- 1. the heading of the file
 const lines = src.split("\n");
 const head = lines[1].match(/^<!-- Paste Diff v(\d+\.\d+), (\d{4}-\d{2}-\d{2})\. .* -->$/);
-const ver = js.match(/version: '([0-9.]+)'/);
+const ver = js.match(/PD\.version = '([0-9.]+)'/);
 check("heading: line 1 is the doctype and line 2 carries the version and the date", lines[0] === "<!DOCTYPE html>" && !!head, lines[1]);
 check("heading: the version in the script is the version in the heading", !!head && !!ver && head[1] === ver[1], head && ver ? `v${head[1]}, ${head[2]}` : "");
+
+// ---- 1b. the library, the shared look and the theme
+const blockM = css.match(/\/\* WEBTUI-BEGIN[\s\S]*?\*\/\n([\s\S]*?)\n\/\* WEBTUI-END \*\//);
+const NOTICES = path.join(HERE, "..", "THIRD_PARTY_NOTICES.md");
+const noticeMd5 = fs.existsSync(NOTICES) ? (fs.readFileSync(NOTICES, "utf8").match(/md5 of the two lines as they sit in the file: ([0-9a-f]{32})/) || [])[1] : null;
+const blockMd5 = blockM ? crypto.createHash("md5").update(blockM[1] + "\n").digest("hex") : "";
+check("library: the WebTUI block sits between its two marks and is the one the notices file names by md5", !!blockM && !!noticeMd5 && blockMd5 === noticeMd5,
+  blockM ? `block md5 ${blockMd5}, notices file ${noticeMd5 || "gives none"}` : "no block found");
+check("library: its copyright line and license text sit in the file, ahead of the block",
+  /WEBTUI-BEGIN[\s\S]*Copyright \(c\) 2025 WebTUI[\s\S]*Permission is hereby granted, free of charge[\s\S]*\*\/\n@layer base,utils,components;/.test(css));
+check("shared look: the SHELL block sits between its two marks, after the library",
+  css.indexOf("/* SHELL-BEGIN") > css.indexOf("/* WEBTUI-END */") && css.indexOf("/* SHELL-END */") > css.indexOf("/* SHELL-BEGIN"));
+check("theme: the page asks for Catppuccin Mocha and the dark setting, and no rule follows the setting of the system",
+  src.includes('<html lang="en" translate="no" data-webtui-theme="catppuccin-mocha">') && src.includes('<meta name="color-scheme" content="dark">') && !src.includes("prefers-color-scheme"));
 
 // ---- 2. characters
 const nonAscii = [...src].filter((ch) => ch.codePointAt(0) > 126);

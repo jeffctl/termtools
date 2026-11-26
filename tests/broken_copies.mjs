@@ -25,8 +25,16 @@ const BREAKS = [
   ["page_storage", "browser", "the page keeps the first text in browser storage", "    showMessage('');\n    function run() {", "    showMessage('');\n    localStorage.setItem('last', ta);\n    function run() {"],
   ["page_tint", "browser", "the picture tints the wrong side",
     "g.fillStyle = tint === 'del' ? C.delTint : tint === 'ins' ? C.insTint : C.none;", "g.fillStyle = tint === 'del' ? C.insTint : tint === 'ins' ? C.delTint : C.none;"],
+  ["page_layout", "browser", "the two boxes are stacked at every width", ".inputs { display: grid; grid-template-columns: 1fr 1fr; }", ".inputs { display: grid; grid-template-columns: 1fr; }"],
+  ["page_borders", "browser", "the first box no longer puts its name and its caption on the border", 'id="paneA" box-="square" shear-="both"', 'id="paneA" box-="square"'],
+  ["page_focus", "browser", "the fields on the command line show no focus mark",
+    'input[type="text"]:focus-visible, input[type="number"]:focus-visible, select:focus-visible { background-color: var(--background2); box-shadow: inset 0 -2px 0 var(--accent); }', ""],
+  ["page_scroll", "browser", "Compare no longer scrolls to the result", "      $('result').scrollIntoView({ block: 'start' });\n", ""],
+  ["page_filled", "browser", "Swap is drawn as a second filled button", 'id="swap" class="tb" size-="small" variant-="background0"', 'id="swap" size-="small" variant-="foreground0"'],
   ["static_tells", "static", "an emoji, a long dash, a semicolon in a sentence and an outside address are added to the page",
-    "Paste or open two pieces of text and press Compare.", "Paste or open two pieces of text \u{1F680} \u{2014} then press Compare; see https://example.com/help."],
+    "runs in this page only: nothing is sent, nothing is saved", "runs in this page only \u{1F680} \u{2014} nothing is sent; see https://example.com/help"],
+  ["static_library", "static", "one color inside the WebTUI block is edited", "--background0: #fff;", "--background0: #ffe;"],
+  ["static_theme", "static", "the page asks for the plain dark theme of the library", 'data-webtui-theme="catppuccin-mocha"', 'data-webtui-theme="dark"'],
 ];
 const TEST = { engine: "engine_test.mjs", browser: "browser_test.mjs", static: "static_check.mjs" };
 
@@ -36,6 +44,7 @@ for (const [name, kind, what, find, put] of BREAKS) {
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(path.join(dir, "tests"), { recursive: true });
   for (const f of fs.readdirSync(HERE)) if (f.endsWith(".mjs")) fs.copyFileSync(path.join(HERE, f), path.join(dir, "tests", f));
+  fs.copyFileSync(path.join(ROOT, "THIRD_PARTY_NOTICES.md"), path.join(dir, "THIRD_PARTY_NOTICES.md"));
   const src = fs.readFileSync(path.join(ROOT, "pastediff.html"), "utf8");
   if (!src.includes(find)) { console.log(`MISSED  ${name}: the line to break was not found`); missed++; continue; }
   fs.writeFileSync(path.join(dir, "pastediff.html"), src.replace(find, put));
