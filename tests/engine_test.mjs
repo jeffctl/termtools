@@ -534,6 +534,108 @@ if (REAL_A && REAL_B) {
   check("comments: one line with 5,000 strings and 5,000 comments", m.a.lines[0] === Array.from({ length: 5000 }, (_, i) => `"s${i}"`).join(" "), `${longLine.length} characters, ${ms.toFixed(0)} ms`);
 }
 
+// ---------------------------------------------------------------- 14. the rows as they are drawn
+{
+  const kinds = ["same", "changed", "removed", "added", "both"];
+  const shown = (m, ctx, all) => PD.view(m, ctx, all).map((r) => (typeof r === "number" ? ["gap", -r] : [kinds[r.t], r.a >= 0 ? r.a + 1 : null, r.b >= 0 ? r.b + 1 : null]));
+  const viewOf = (a, b, ctx = 3, all = false) => shown(PD.compare(text(a), text(b), {}), ctx, all);
+  const OLD = ["alpha one", "the quick brown fox jumps over the lazy dog", "pack my box with five dozen liquor jugs", "| stats count by host", "omega end"];
+  const NEW = ["alpha one", "0123456789 9876543210", "zzz yyy xxx www", "ttt sss rrr qqq", "| stats count by host, user", "omega end"];
+  check("view: removed and added lines with no partner share a row, and the line one side has more of stands alone",
+    PD.BOTH === 4 && same(viewOf(OLD, NEW), [["same", 1, 1], ["both", 2, 2], ["both", 3, 3], ["added", null, 4], ["changed", 4, 5], ["same", 5, 6]]), JSON.stringify(viewOf(OLD, NEW)));
+  check("view: with more removed than added lines the rest stands alone on the left",
+    same(viewOf(["k", "apples and pears", "red green blue", "k"], ["k", "zebra crossing ahead", "k"]), [["same", 1, 1], ["both", 2, 2], ["removed", 3, null], ["same", 4, 3]]),
+    JSON.stringify(viewOf(["k", "apples and pears", "red green blue", "k"], ["k", "zebra crossing ahead", "k"])));
+  check("view: a line removed in one place and a line added in another do not share a row",
+    same(viewOf(["a", "drop this line", "b", "c"], ["a", "b", "c", "a new line here"]), [["same", 1, 1], ["removed", 2, null], ["same", 3, 2], ["same", 4, 3], ["added", null, 4]]),
+    JSON.stringify(viewOf(["a", "drop this line", "b", "c"], ["a", "b", "c", "a new line here"])));
+  const fx = PD.compare(BEFORE, AFTER, {});
+  check("view: the fixture has no replaced lines, so its drawn rows are the rows of the layout, gaps and all",
+    same(PD.view(fx, 3, false).map((r) => (typeof r === "number" ? r : fx.rows.indexOf(r))), PD.layout(fx, 3, false)) && same(PD.view(fx, 0, false).map((r) => (typeof r === "number" ? r : fx.rows.indexOf(r))), PD.layout(fx, 0, false)));
+  // On random pairs: every line of each side is drawn once and in order, no row is empty, and no removed line is left standing ahead of an added one.
+  const words = ["index=main", "| stats count", "| eval x=1", "", "  ", "\tfoo", "foo", "Foo", "| where a>b", "caf\u{E9}", "\u{1F600} ok", "a b", "a  b", "<x/>", "}", "{", "end",
+    "the quick brown fox jumps over the lazy dog", "pack my box with five dozen liquor jugs", "0123456789 9876543210", "zzz yyy xxx www"];
+  const rand = rng(8675309);
+  let bad = 0, first = "", pairs = 0, shared = 0, drawn = 0;
+  for (let t = 0; t < 6000; t++) {
+    const k = 1 + Math.floor(rand() * words.length), max = [6, 20, 60, 130][t % 4];
+    const pick = () => words[Math.floor(rand() * k)] + (rand() < 0.2 ? String(Math.floor(rand() * 3)) : "");
+    const a = Array.from({ length: Math.floor(rand() * max) }, pick);
+    const b = t % 3 === 0 ? Array.from({ length: Math.floor(rand() * max) }, pick) : mutate(a, rand, words.slice(0, k), rand());
+    const m = PD.compare(text(a), text(b), {});
+    const v = PD.view(m, 3, true), ctx = Math.floor(rand() * 4), part = PD.view(m, ctx, false);
+    const inOrder = (xs, n) => xs.length === n && xs.every((x, i) => x === i);
+    let ok = v.every((r) => typeof r !== "number" && (r.a >= 0 || r.b >= 0)
+      && (r.t === PD.BOTH ? r.a >= 0 && r.b >= 0 : r.t === PD.REMOVED ? r.b < 0 : r.t === PD.ADDED ? r.a < 0 : r.a >= 0 && r.b >= 0));
+    ok = ok && inOrder(v.filter((r) => r.a >= 0).map((r) => r.a), a.length) && inOrder(v.filter((r) => r.b >= 0).map((r) => r.b), b.length);
+    const both = v.filter((r) => r.t === PD.BOTH).length;
+    ok = ok && v.length === m.rows.length - both && !v.some((r, i) => r.t === PD.REMOVED && i + 1 < v.length && v[i + 1].t === PD.ADDED);
+    // with unchanged lines left out, the gaps are those of the layout and the lines shown still rise on both sides
+    const lay = PD.layout(m, ctx, false);
+    ok = ok && same(part.filter((r) => typeof r === "number"), lay.filter((x) => x < 0));
+    let la = -1, lb = -1;
+    for (const r of part) { if (typeof r === "number") continue; if (r.a >= 0) { if (r.a <= la) ok = false; la = r.a; } if (r.b >= 0) { if (r.b <= lb) ok = false; lb = r.b; } }
+    pairs++; shared += both; drawn += v.length;
+    if (!ok) { bad++; first ||= JSON.stringify({ a, b }); }
+  }
+  check(`view: on random pairs every line of both sides is drawn once and in order, no row is empty, and no removed line stands ahead of an added one (${pairs} pairs, ${drawn} rows, ${shared} shared)`, bad === 0, bad ? `${bad} wrong, first ${first}` : "");
+}
+
+// ---------------------------------------------------------------- 15. comments put into generated text must come out again
+{
+  const T = "`".repeat(3);
+  // Text with no comment mark in it. Comments are then put in at random places, in every form a choice knows, and the result
+  // with the choice on must be the result of the bare text with no choice: the same kept lines, the same rows, the right line numbers.
+  const CODE = ["index=main sourcetype=foo", "| stats count by host", "| eval x=1", "| where a>b", "$limit = 100", "print(limit)", "  indented call(a, b)", "", "x = y + 2", "| sort - count", "<label>One</label>", "}"];
+  const SAY = ["note", "old filter", "see the review", "count per source", "a b c", "threshold raised", "it has a ` in it"];
+  const FORMS = {
+    spl: { line: (c) => T + " " + c + " " + T, block: (c) => [T + " " + c, "   more of it", "", "   the end " + T], trail: (c) => " " + T + c + T, beside: true },
+    xml: { line: (c) => "<!-- " + c + " -->", block: (c) => ["<!-- " + c, "     more of it", "", "     the end -->"], trail: (c) => " <!-- " + c + " -->", beside: true },
+    hash: { line: (c) => "# " + c, block: (c) => ["<#", " " + c, "", "#>"], beside: false },
+    slash: { line: (c) => "// " + c, block: (c) => ["/* " + c, " * more of it", "", " */"], beside: false },
+  };
+  function decorate(plain, form, rand) {
+    const out = [], nums = [];
+    let whole = 0, part = 0;
+    const say = () => SAY[Math.floor(rand() * SAY.length)];
+    const between = () => {
+      const r = rand();
+      if (r < 0.15) { out.push((rand() < 0.5 ? "  " : "") + form.line(say())); whole++; }
+      else if (r < 0.22) for (const l of form.block(say())) { out.push(l); whole++; }
+    };
+    for (const line of plain) {
+      between();
+      let l = line;
+      if (form.beside && line.trim() !== "") {
+        const r = rand(), start = line.search(/\S/), gap = line.indexOf(" ", start);
+        if (r < 0.15) l = line + form.trail(say());
+        else if (r < 0.25 && gap > 0) l = line.slice(0, gap) + form.trail(say()) + line.slice(gap);
+        else if (r < 0.32 && start === 0) l = form.trail(say()).trim() + " " + line;
+      }
+      if (l !== line) part++;
+      out.push(l); nums.push(out.length);
+    }
+    between();
+    return { lines: out, nums, whole, part };
+  }
+  const rand = rng(1986);
+  for (const kind of ["spl", "xml", "hash", "slash"]) {
+    let bad = 0, first = "", pairs = 0, put = 0;
+    for (let t = 0; t < 500; t++) {
+      const a0 = Array.from({ length: Math.floor(rand() * 30) }, () => CODE[Math.floor(rand() * CODE.length)]);
+      const b0 = t % 4 === 0 ? Array.from({ length: Math.floor(rand() * 30) }, () => CODE[Math.floor(rand() * CODE.length)]) : mutate(a0, rand, CODE, rand());
+      const a1 = decorate(a0, FORMS[kind], rand), b1 = decorate(b0, FORMS[kind], rand);
+      const base = PD.compare(text(a0), text(b0), {}), got = PD.compare(text(a1.lines), text(b1.lines), { comments: kind });
+      pairs++; put += a1.whole + a1.part + b1.whole + b1.part;
+      const ok = same(got.a.lines, a0) && same(got.b.lines, b0) && same(got.rows, base.rows) && same(got.counts, base.counts)
+        && same(Array.from(got.a.nums), a1.nums) && same(Array.from(got.b.nums), b1.nums)
+        && got.a.whole === a1.whole && got.a.part === a1.part && got.b.whole === b1.whole && got.b.part === b1.part;
+      if (!ok) { bad++; first ||= JSON.stringify({ a: a1.lines, b: b1.lines }); }
+    }
+    check(`comments put in and taken out again, ${kind}: the kept lines, the rows, the counts and the line numbers are those of the bare text (${pairs} pairs, ${put} comments put in)`, bad === 0, bad ? `${bad} wrong, first ${first}` : "");
+  }
+}
+
 const out = { file: HTML, md5, bytes: bytes.length, lines: src.split("\n").length - 1, node: process.version, passed: results.length - failed, failed, results };
 fs.writeFileSync(path.join(SCRATCH, "engine_results.json"), JSON.stringify(out, null, 1));
 console.log(`\n${results.length - failed} passed, ${failed} failed. Ran on ${HTML}, ${out.lines} lines, md5 ${md5}.`);

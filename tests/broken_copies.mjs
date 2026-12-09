@@ -35,7 +35,9 @@ const BREAKS = [
     'input[type="text"]:focus-visible, input[type="number"]:focus-visible, select:focus-visible { background-color: var(--background2); box-shadow: inset 0 -2px 0 var(--accent); }', ""],
   ["page_scroll", "browser", "Compare no longer scrolls to the result", "      $('result').scrollIntoView({ block: 'start' });\n", ""],
   ["page_filled", "browser", "Swap is drawn as a second filled button", 'id="swap" class="tb" size-="small" variant-="background0"', 'id="swap" size-="small" variant-="foreground0"'],
-  ["page_gaps", "browser", "removed and added lines are drawn one to a row again, each beside an empty half", "      if (!is(i, PD.REMOVED)) {", "      if (true) {"],
+  ["engine_gaps", "engine", "removed and added lines are drawn one to a row again, each beside an empty half", "      if (!is(i, REMOVED)) {", "      if (true) {"],
+  ["page_guard", "browser", "a failure while a result is drawn is no longer caught", "      try { render(); } catch (e) { failed(drawError(e)); return; }", "      render();"],
+  ["fuzz_extra_line", "fuzz", "in a replaced run, the line one side has more of is not drawn", "        else out.push(rows[items[i + p < j ? i + p : j + p]]);", ""],
   ["page_comments", "browser", "the page does not hand the comments choice to the comparison", " comments: $('optComments').value,", ""],
   ["page_wrap", "browser", "the two boxes no longer wrap a long line",
     "background-color: transparent; white-space: pre-wrap; overflow-wrap: anywhere; box-shadow: none; }", "background-color: transparent; white-space: pre; box-shadow: none; }"],
@@ -44,7 +46,7 @@ const BREAKS = [
   ["static_library", "static", "one color inside the WebTUI block is edited", "--background0: #fff;", "--background0: #ffe;"],
   ["static_theme", "static", "the page asks for the plain dark theme of the library", 'data-webtui-theme="catppuccin-mocha"', 'data-webtui-theme="dark"'],
 ];
-const TEST = { engine: "engine_test.mjs", browser: "browser_test.mjs", static: "static_check.mjs" };
+const TEST = { engine: "engine_test.mjs", browser: "browser_test.mjs", fuzz: "fuzz_test.mjs", static: "static_check.mjs" };
 
 let missed = 0;
 for (const [name, kind, what, find, put] of BREAKS) {

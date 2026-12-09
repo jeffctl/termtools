@@ -55,14 +55,16 @@ The tests are plain Node scripts with no packages. They ran on Node 26 and use i
 ```
 node tests/engine_test.mjs
 node tests/browser_test.mjs
+node tests/fuzz_test.mjs
 node tests/clipboard_roundtrip.mjs
 node tests/file_drop.mjs
 node tests/static_check.mjs
 node tests/broken_copies.mjs "$(mktemp -d)"
 ```
 
-- engine_test runs the diff engine alone, against cases written by hand and against git on generated pairs
+- engine_test runs the diff engine alone, against cases written by hand, against git on generated pairs, and on generated text with comments put in and taken out again
 - browser_test uses the page in a real browser: clicks, typing, files, every copy button, the layout at four window widths and the keyboard
+- fuzz_test pushes 600 random pairs with random options through the page and checks that nothing throws, no line is lost and the picture matches the table
 - clipboard_roundtrip presses the copy buttons and reads the clipboard of the test browser back. It first shows that the test browser cannot see the system clipboard, and writes nothing if it can
 - file_drop drops two files on the boxes
 - static_check reads the file as text: plain ASCII, no outside address, no call that stores or sends, and the WebTUI block untouched

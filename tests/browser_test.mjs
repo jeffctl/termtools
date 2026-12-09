@@ -758,6 +758,29 @@ try {
     }
     check("comments: the choices for XML, for lines that start with # and for lines that start with // each leave their comments out", seenC.every((x) => x.ok),
       J(seenC.map((x) => [x.kind, x.plain, x.summary, x.rows])));
+    {
+      // A fault planted in the drawing of a result must end in a message, never in half a result.
+      await pickComments("keep");
+      await fill("alpha\n| stats count by host\n", "alpha\n| stats count by host, user\n");
+      await pc.eval(`(() => { PD.__markPair = PD.markPair; PD.markPair = function () { throw new Error("planted fault"); }; })()`);
+      await pc.click(`document.getElementById("compare")`);
+      await pc.waitFor(vis("message"), 5000, "the message after the planted fault");
+      const fault = { message: await pc.eval(text("message")), result: await pc.eval(vis("result")) };
+      await pc.eval(`PD.markPair = PD.__markPair`);
+      await compare(pc);
+      check("guard: a failure while a result is drawn hides the result and says so in a message, and the next comparison works again",
+        fault.message === "The result could not be shown, so nothing is shown. The error was: planted fault" && fault.result === false
+        && (await pc.eval(text("summary"))) === "1 change: 1 line changed. 1 line is the same." && !(await pc.eval(vis("message"))) && (await pc.eval(vis("result"))), J(fault));
+      // The same for a comparison that fails outright while an earlier result is on the page.
+      await pc.eval(`(() => { PD.__compare = PD.compare; PD.compare = function () { throw new Error("The planted comparison fault."); }; })()`);
+      await pc.click(`document.getElementById("compare")`);
+      await pc.waitFor(vis("message"), 5000, "the message after the planted comparison fault");
+      const fault2 = { message: await pc.eval(text("message")), result: await pc.eval(vis("result")) };
+      await pc.eval(`PD.compare = PD.__compare`);
+      await compare(pc);
+      check("guard: a comparison that fails takes the earlier result off the page and shows its message",
+        fault2.message === "The planted comparison fault." && fault2.result === false && (await pc.eval(vis("result"))) && !(await pc.eval(vis("message"))), J(fault2));
+    }
     check("comments: no console error or warning on that page", logC.console.length === 0 && logC.dialogs.length === 0, J(logC.console.slice(0, 3)));
     await closePage(b, pc);
   }
@@ -956,7 +979,7 @@ try {
       && same(look.optionWords, [["exact", "exact", "Compare spaces and tabs exactly"], ["ends", "ignore at start and end", "Ignore spacing at the start and end of lines"], ["all", "ignore all", "Ignore all spacing"]])
       && same(look.key, ["ctrl+enter", "Ctrl+Enter also compares"]), J([look.options, look.optionWords, look.commentWords, look.key]));
     check("look: the top of the page is one line, the name with the version and one phrase, and no paragraph of instructions",
-      look.top[0] === "pastediff 2.2" && look.top[1] === "runs in this page only: nothing is sent, nothing is saved" && look.paragraphs === 0, J(look.top));
+      look.top[0] === "pastediff 2.3" && look.top[1] === "runs in this page only: nothing is sent, nothing is saved" && look.paragraphs === 0, J(look.top));
     check("look: the table has no cell borders and no drawn lines between cells", look.borders === 0 && look.lines === 0 && look.cellCount > 50, `${look.cellCount} cells read, ${look.borders} with a border, ${look.lines} with a drawn line`);
     check("look: removed text is tinted with the red of the theme and added text with its green, the exact characters in a darker shade, and the empty side darker than the page",
       !!look.del.bg && !!look.ins.bg && look.del.bg[0] > look.del.bg[1] && look.ins.bg[1] > look.ins.bg[0] && !eq(look.mkd.bg, look.del.bg) && !eq(look.mki.bg, look.ins.bg)

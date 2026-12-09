@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Paste Diff v2.2, 2026-12-09. One file. It runs offline, sends nothing and stores nothing. -->
+<!-- Paste Diff v2.3, 2026-12-09. One file. It runs offline, sends nothing and stores nothing. -->
 <html lang="en" translate="no" data-webtui-theme="catppuccin-mocha">
 <head>
 <meta charset="utf-8">
@@ -295,7 +295,8 @@ tr.gap td, tr.more td { background-color: var(--background1); color: var(--muted
 var PD = (function () {
   'use strict';
 
-  var SAME = 0, CHANGED = 1, REMOVED = 2, ADDED = 3;
+  // BOTH is the kind of a drawn row that holds a removed line on the left and an added line on the right. See view.
+  var SAME = 0, CHANGED = 1, REMOVED = 2, ADDED = 3, BOTH = 4;
   var LINE_BUDGET = 250000000;
   var INLINE_BUDGET = 400000;
   var PAIR_MIN = 0.5;
@@ -891,6 +892,25 @@ var PD = (function () {
     return items;
   }
 
+  // The rows as they are drawn, in the table and in the picture: a row of the comparison, or a negative number for
+  // unchanged lines left out. Removed and added lines that have no partner are set side by side, in their order,
+  // so text that was replaced leaves no empty half row beside every line. Only what one side has more of stands alone.
+  function view(model, context, showAll) {
+    var rows = model.rows, items = layout(model, context, showAll), n = items.length, out = [], i = 0, j, k, p;
+    function is(x, t) { return x < n && items[x] >= 0 && rows[items[x]].t === t; }
+    while (i < n) {
+      if (!is(i, REMOVED)) { out.push(items[i] < 0 ? items[i] : rows[items[i]]); i++; continue; }
+      j = i; while (is(j, REMOVED)) j++;
+      k = j; while (is(k, ADDED)) k++;
+      for (p = 0; i + p < j || j + p < k; p++) {
+        if (i + p < j && j + p < k) out.push({ t: BOTH, a: rows[items[i + p]].a, b: rows[items[j + p]].b });
+        else out.push(rows[items[i + p < j ? i + p : j + p]]);
+      }
+      i = k;
+    }
+    return out;
+  }
+
   function rangeWords(S, from, to) {
     return to - from === 1 ? 'line ' + numOf(S, from) : 'lines ' + numOf(S, from) + ' to ' + numOf(S, to - 1);
   }
@@ -967,9 +987,9 @@ var PD = (function () {
   }
 
   return {
-    version: '2.2', SAME: SAME, CHANGED: CHANGED, REMOVED: REMOVED, ADDED: ADDED, ENCODINGS: ENCODINGS,
+    version: '2.3', SAME: SAME, BOTH: BOTH, CHANGED: CHANGED, REMOVED: REMOVED, ADDED: ADDED, ENCODINGS: ENCODINGS,
     fmt: fmt, count: count, splitLines: splitLines, compare: compare, markPair: markPair, buildSegments: buildSegments,
-    eolWords: eolWords, describe: describe, layout: layout, textReport: textReport, decodeBytes: decodeBytes, lineNo: numOf
+    eolWords: eolWords, describe: describe, layout: layout, view: view, textReport: textReport, decodeBytes: decodeBytes, lineNo: numOf
   };
 })();
 /* ENGINE-END */
@@ -979,13 +999,12 @@ var PD = (function () {
   'use strict';
 
   // The version of the whole file is set here.
-  PD.version = '2.2';
+  PD.version = '2.3';
 
   var MAX_FILE = 25 * 1024 * 1024;
   var MAX_SCREEN_ROWS = 4000;
   var WORDS = ['same', 'changed', 'removed', 'added'];
-  // A drawn row of this kind holds a removed line on the left and an added line on the right.
-  var BOTH = 4;
+  var BOTH = PD.BOTH;
   // Each entry: the kind, the words drawn in the picture, the short words shown on the page.
   var LEGEND = [
     ['del', 'Red, left side: text that was taken out or replaced', 'red, left: taken out or replaced'],
@@ -1092,26 +1111,16 @@ var PD = (function () {
     if (isNaN(v)) v = 3;
     return v < 0 ? 0 : v > 999 ? 999 : v;
   }
-  function currentItems() { return PD.layout(cur.model, contextValue(), $('optAll').checked); }
+  function currentRows() { return PD.view(cur.model, contextValue(), $('optAll').checked); }
 
-  // The rows as they are drawn, in the table and in the picture: a row of the comparison, or a negative number for
-  // unchanged lines left out. Removed and added lines that have no partner are set side by side, in their order,
-  // so text that was replaced leaves no empty half row beside every line. Only what one side has more of stands alone.
-  function viewRows() {
-    var rows = cur.model.rows, items = currentItems(), n = items.length, out = [], i = 0, j, k, p;
-    function is(x, t) { return x < n && items[x] >= 0 && rows[items[x]].t === t; }
-    while (i < n) {
-      if (!is(i, PD.REMOVED)) { out.push(items[i] < 0 ? items[i] : rows[items[i]]); i++; continue; }
-      j = i; while (is(j, PD.REMOVED)) j++;
-      k = j; while (is(k, PD.ADDED)) k++;
-      for (p = 0; i + p < j || j + p < k; p++) {
-        if (i + p < j && j + p < k) out.push({ t: BOTH, a: rows[items[i + p]].a, b: rows[items[j + p]].b });
-        else out.push(rows[items[i + p < j ? i + p : j + p]]);
-      }
-      i = k;
-    }
-    return out;
+  // A failure must never leave half a result on the page, or the result of an earlier comparison under the message.
+  function failed(text) {
+    cur = null;
+    $('result').hidden = true;
+    showMessage(text);
   }
+  function drawError(e) { return 'The result could not be shown, so nothing is shown. The error was: ' + (e && e.message ? e.message : String(e)); }
+  function guarded(fn) { return function () { if (!cur) return; try { fn(); } catch (e) { failed(drawError(e)); } }; }
 
   function compareNow() {
     var ta = sideText(sides.a), tb = sideText(sides.b);
@@ -1133,12 +1142,12 @@ var PD = (function () {
           fileA: sides.a.fileInfo, fileB: sides.b.fileInfo
         });
       } catch (e) {
-        showMessage(e && e.message ? e.message : 'The comparison failed.');
+        failed(e && e.message ? e.message : 'The comparison failed.');
         return;
       }
       t1 = performance.now();
       cur = { model: model, stamp: stamp(new Date()) };
-      render();
+      try { render(); } catch (e) { failed(drawError(e)); return; }
       PD.lastRun = { compareMs: t1 - t0, renderMs: performance.now() - t1, rows: model.rows.length };
       $('result').dataset.run = String(++runs);
       $('result').scrollIntoView({ block: 'start' });
@@ -1221,7 +1230,7 @@ var PD = (function () {
     $('optContext').disabled = $('optAll').checked;
     if (model.blocks.length === 0 && !$('optAll').checked) { $('tableWrap').hidden = true; $('legend').hidden = true; return; }
     $('tableWrap').hidden = false; $('legend').hidden = false;
-    items = viewRows();
+    items = currentRows();
     n = items.length > MAX_SCREEN_ROWS ? MAX_SCREEN_ROWS : items.length;
     for (i = 0; i < n; i++) {
       if (typeof items[i] === 'number') frag.appendChild(wideRow('gap', PD.count(-items[i], 'unchanged line', 'unchanged lines') + ' not shown'));
@@ -1260,7 +1269,7 @@ var PD = (function () {
 
   function buildPicture() {
     var P = PIC, C = P.c, model = cur.model, nm = names(), desc = PD.describe(model, nm[0], nm[1]);
-    var showRows = !(model.blocks.length === 0 && !$('optAll').checked), items = showRows ? viewRows() : [];
+    var showRows = !(model.blocks.length === 0 && !$('optAll').checked), items = showRows ? currentRows() : [];
     var F = {
       mono: '13px ' + P.mono, num: '12px ' + P.mono, ui: '13px ' + P.ui, small: '12px ' + P.ui,
       tiny: '11px ' + P.ui, bold: '600 12px ' + P.ui, title: '600 16px ' + P.ui
@@ -1552,8 +1561,10 @@ var PD = (function () {
   }
 
   function copyText(kind, label) {
-    var nm = names(), text = PD.textReport(cur.model, nm[0], nm[1], kind), size = PD.count(text.length, 'character', 'characters');
+    var nm = names(), text, size;
     $('imgBox').hidden = true;
+    try { text = PD.textReport(cur.model, nm[0], nm[1], kind); } catch (e) { setStatus('The copy could not be made. The error was: ' + (e && e.message ? e.message : String(e))); return; }
+    size = PD.count(text.length, 'character', 'characters');
     function older() {
       var box = $('textOut'), ok = false;
       box.value = text;
@@ -1586,7 +1597,7 @@ var PD = (function () {
   function wire(s) {
     s.name = $('name' + s.id); s.text = $('text' + s.id); s.cap = $('cap' + s.id); s.file = $('file' + s.id); s.pane = $('pane' + s.id);
     s.text.addEventListener('input', function () { s.fileText = null; s.fileInfo = null; s.note = ''; captionSoon(s); markStale(); });
-    s.name.addEventListener('input', function () { if (cur) renderHeadings(); });
+    s.name.addEventListener('input', guarded(renderHeadings));
     $('open' + s.id).addEventListener('click', function () { s.file.value = ''; s.file.click(); });
     s.file.addEventListener('change', function () { if (s.file.files && s.file.files[0]) loadFile(s, s.file.files[0]); });
     $('clear' + s.id).addEventListener('click', function () {
@@ -1623,8 +1634,8 @@ var PD = (function () {
   $('optSpace').addEventListener('change', function () { if (cur) compareNow(); });
   $('optCase').addEventListener('change', function () { if (cur) compareNow(); });
   $('optComments').addEventListener('change', function () { if (cur) compareNow(); });
-  $('optContext').addEventListener('input', function () { if (cur) renderTable(); });
-  $('optAll').addEventListener('change', function () { if (cur) renderTable(); else $('optContext').disabled = $('optAll').checked; });
+  $('optContext').addEventListener('input', guarded(renderTable));
+  $('optAll').addEventListener('change', function () { if (cur) guarded(renderTable)(); else $('optContext').disabled = $('optAll').checked; });
   $('copyImage').addEventListener('click', copyImage);
   $('saveImage').addEventListener('click', saveImage);
   $('copyJira').addEventListener('click', function () { copyText('jira', 'Jira wiki markup'); });
