@@ -25,6 +25,7 @@ What it does:
 - Names a difference in line endings or in the byte order mark in a note, and never counts it as a changed line
 - Says when two lines differ only in spacing or in characters that cannot be seen, and draws those characters as tags such as [TAB] and [NBSP]
 - Can ignore spacing and letter case, and can show a few unchanged lines around each change, none, or every line
+- Can leave comments out of the comparison and the result: Splunk comments in three backticks and the comment macro, XML comments in a dashboard, or lines that start with # or //. The line numbers stay those of the pasted text
 - Compares on Ctrl+Enter
 
 What it does not do:

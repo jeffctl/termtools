@@ -422,6 +422,118 @@ if (REAL_A && REAL_B) {
   check("speed: one long line with one word changed", same(lm.ra.map(([x, y]) => long1.slice(x, y)), ["v600"]) && same(lm.rb.map(([x, y]) => long2.slice(x, y)), ["v60O"]), `${long1.length} characters, ${ms.toFixed(1)} ms`);
 }
 
+// ---------------------------------------------------------------- 13. comments left out of the comparison
+{
+  const T = "`".repeat(3);
+  const NOTE = "Comments are not compared and not shown: ";
+  const SPLW = "Splunk comments, which are text between three backticks and the comment macro.";
+  const NUMS = " Line numbers are those of the pasted text.";
+  // What one side keeps: each kept line with its number in the pasted text, the count of whole lines left out, the count of lines cut.
+  const kept = (lines, kind) => { const m = PD.compare(text(lines), "", { comments: kind }); return [m.a.lines.map((l, i) => [PD.lineNo(m.a, i), l]), m.a.whole || 0, m.a.part || 0]; };
+  const rowsOf = (m) => m.rows.map((r) => [["same", "changed", "removed", "added"][r.t], r.a >= 0 ? PD.lineNo(m.a, r.a) : null, r.b >= 0 ? PD.lineNo(m.b, r.b) : null]);
+  const A = [T + " Base search, v1.", "    Counts closures. " + T, "index=main sourcetype=foo", T + " old filter " + T, "| search action=blocked",
+    "| stats count by src " + T + "count per source" + T, "| eval a=1 " + T + "note" + T + " | eval b=2", "| sort - count"];
+  const B = [T + " Base search, v2.", "    Counts closures.", "    A third line. " + T, "index=main sourcetype=foo", T + " new filter, see the review " + T, T + " second comment " + T,
+    "| search action=allowed", "| stats count by src " + T + "count per source ip" + T, "| eval a=1 | eval b=2", "| sort - count"];
+  let m = PD.compare(text(A), text(B), {});
+  check("comments: they are compared unless asked otherwise, so a changed comment is a changed line", m.counts.changed === 6 && m.counts.added === 2 && m.counts.same === 2 && m.a.nums === undefined && PD.lineNo(m.a, 4) === 5, JSON.stringify(m.counts));
+  m = PD.compare(text(A), text(B), { comments: "spl" });
+  let d = PD.describe(m, "Before", "After");
+  check("comments: Splunk comments are left out where they fill a line, end a line, sit inside a line or run over several lines",
+    same(m.a.lines, ["index=main sourcetype=foo", "| search action=blocked", "| stats count by src", "| eval a=1 | eval b=2", "| sort - count"])
+    && same(m.b.lines, ["index=main sourcetype=foo", "| search action=allowed", "| stats count by src", "| eval a=1 | eval b=2", "| sort - count"])
+    && same(rowsOf(m), [["same", 3, 4], ["changed", 5, 7], ["same", 6, 8], ["same", 7, 9], ["same", 8, 10]]) && d.sentence === "1 change: 1 line changed. 4 lines are the same.",
+    JSON.stringify([rowsOf(m), d.sentence]));
+  check("comments: the note says what was left out of each side and that the line numbers are those of the pasted text",
+    same(d.notes, [NOTE + SPLW + " Left out of Before: 3 whole lines and the comments in 2 other lines. Left out of After: 5 whole lines and the comments in 1 other line." + NUMS]), JSON.stringify(d.notes));
+  const rep = PD.textReport(m, "Before", "After", "plain");
+  check("comments: the text copy carries the note and names lines by their numbers in the pasted text",
+    rep.startsWith("Comparison of Before and After\n1 change: 1 line changed. 4 lines are the same.\n" + NOTE) && rep.endsWith("\nChange 1 of 1: line 5 changed\nBefore, line 5:\n    | search action=blocked\nAfter, line 7:\n    | search action=allowed"), rep);
+  const titles = (a, b, kind) => PD.textReport(PD.compare(text(a), text(b), { comments: kind }), "Before", "After", "plain").split("\n").filter((l) => l.startsWith("Change ") || / lines? \d/.test(l));
+  check("comments: an added line is placed after the pasted line number ahead of it", same(titles(["a", T + "c" + T, "b"], ["a", "b", "new one here"], "spl"), ["Change 1 of 1: 1 line added after line 3", "After, line 3:"]),
+    JSON.stringify(titles(["a", T + "c" + T, "b"], ["a", "b", "new one here"], "spl")));
+  check("comments: a range of lines runs from the first to the last pasted line number", same(titles(["k", T + "c" + T, "apples and pears", T + "d" + T, "red green blue", "k"], ["k", "zebra crossing ahead", "k"], "spl"),
+    ["Change 1 of 1: lines 3 to 5 replaced by line 2", "Before, lines 3 to 5:", "After, line 2:"]), JSON.stringify(titles(["k", T + "c" + T, "apples and pears", T + "d" + T, "red green blue", "k"], ["k", "zebra crossing ahead", "k"], "spl")));
+
+  // Splunk, as its Search Manual page Add comments to searches describes it
+  check("comments: a Splunk comment stands for a space, so the words on its two sides stay apart", same(kept(["...| stats" + T + "Let's use 'stats' to count this" + T + "count"], "spl"), [[[1, "...| stats count"]], 0, 1]));
+  check("comments: three backticks inside a quoted string are text", same(kept(['| eval x="' + T + "kept" + T + '" ' + T + "cut" + T], "spl"), [[[1, '| eval x="' + T + "kept" + T + '"']], 0, 1]),
+    JSON.stringify(kept(['| eval x="' + T + "kept" + T + '" ' + T + "cut" + T], "spl")));
+  check("comments: a quoted string that runs over lines keeps its three backticks", same(kept(['| eval x="first', T + "in a string" + T, 'last" ' + T + "cut" + T], "spl"), [[[1, '| eval x="first'], [2, T + "in a string" + T], [3, 'last"']], 0, 1]));
+  check("comments: a quote that is never closed does not hide the comments after it", same(kept(['size 5" pipe ' + T + "c" + T, "next " + T + "d" + T], "spl"), [[[1, 'size 5" pipe'], [2, "next"]], 0, 2]));
+  check("comments: a backslash does not stop a comment", same(kept(["\\" + T + "This is still a comment. It is not escaped." + T], "spl"), [[[1, "\\"]], 0, 1]));
+  check("comments: one and two backticks inside a comment belong to it", same(kept(["a " + T + "has a ` inside. `` " + T + " b"], "spl"), [[[1, "a b"]], 0, 1]));
+  check("comments: three backticks that are never closed stay as text", same(kept(["index=main " + T + " no close", "| stats count"], "spl"), [[[1, "index=main " + T + " no close"], [2, "| stats count"]], 0, 0])
+    && same(kept([T + "one" + T + " x " + T + "open", "| stats count"], "spl"), [[[1, "x " + T + "open"], [2, "| stats count"]], 0, 1]));
+  check("comments: the comment macro is left out, on one line or over two, and other macros stay",
+    same(kept(['`comment("Exclusion review, weekly")`', "index=main"], "spl"), [[[2, "index=main"]], 1, 0])
+    && same(kept(['index=main `comment("x")` | stats count', '`get_index("x")` | head 1'], "spl"), [[[1, "index=main | stats count"], [2, '`get_index("x")` | head 1']], 0, 1])
+    && same(kept(['`comment("first line', 'second \\"line\\" here")` | stats count'], "spl"), [[[2, "| stats count"]], 1, 1]));
+  check("comments: the Splunk choice leaves the marks of an XML comment alone", same(kept(['| rex "<!--(?<c>.*?)-->"', "<!-- not a comment here -->"], "spl"), [[[1, '| rex "<!--(?<c>.*?)-->"'], [2, "<!-- not a comment here -->"]], 0, 0]));
+
+  // dashboards
+  check("comments: the XML choice leaves out XML comments and the Splunk comments inside a query",
+    same(kept(["<form>", "  <!-- ====", "       INIT", "       ==== -->", "  <init>", "  <query>index=main <!-- c --> | stats count " + T + "n" + T + "</query>", "<a><!--x--><b>"], "xml"),
+      [[[1, "<form>"], [5, "  <init>"], [6, "  <query>index=main | stats count </query>"], [7, "<a><b>"]], 3, 2]),
+    JSON.stringify(kept(["<form>", "  <!-- ====", "       INIT", "       ==== -->", "  <init>", "  <query>index=main <!-- c --> | stats count " + T + "n" + T + "</query>", "<a><!--x--><b>"], "xml")));
+
+  // lines that start with a mark
+  check("comments: the # choice leaves out lines that start with # and PowerShell blocks, and keeps a # that follows other text",
+    same(kept(["# top", "  # indented", "$x = 1 # trailing", "<#", ".SYNOPSIS", "#> $y = 2", "color: #fff", "<# a #> $z = 3 <# b #>", "#"], "hash"),
+      [[[3, "$x = 1 # trailing"], [6, "$y = 2"], [7, "color: #fff"], [8, "$z = 3"]], 5, 2])
+    && same(kept(["# use <# to open", "$a = 1", "<# real #>", "$b = 2"], "hash"), [[[2, "$a = 1"], [4, "$b = 2"]], 2, 0]),
+    JSON.stringify(kept(["# top", "  # indented", "$x = 1 # trailing", "<#", ".SYNOPSIS", "#> $y = 2", "color: #fff", "<# a #> $z = 3 <# b #>", "#"], "hash")));
+  check("comments: the // choice leaves out lines that start with // and blocks that open a line, and keeps an address, a file pattern and a comment after other text",
+    same(kept(["// c", 'var u = "https://example.invalid/a"; // t', "/* block", " * more", " */ var z = 1;", 'include: ["src/**/*.js"]', "x = 1; /* trailing */", "  /** doc */", "y = 2;"], "slash"),
+      [[[2, 'var u = "https://example.invalid/a"; // t'], [5, "var z = 1;"], [6, 'include: ["src/**/*.js"]'], [7, "x = 1; /* trailing */"], [9, "y = 2;"]], 4, 1]),
+    JSON.stringify(kept(["// c", 'var u = "https://example.invalid/a"; // t', "/* block", " * more", " */ var z = 1;", 'include: ["src/**/*.js"]', "x = 1; /* trailing */", "  /** doc */", "y = 2;"], "slash")));
+
+  // the summary sentence
+  const sentence = (a, b, kind) => PD.describe(PD.compare(text(a), text(b), { comments: kind }), "Before", "After");
+  d = sentence([T + "one" + T, "a", "b " + T + "x" + T], ["a", T + "two", "more" + T, "b"], "spl");
+  check("comments: two texts that differ in their comments alone have no differences with the options chosen", d.sentence === "No differences with the options chosen (2 lines).", JSON.stringify(d));
+  d = sentence([T + "c" + T, "a"], [T + "c" + T, "a"], "spl");
+  check("comments: two equal texts are still called the same", d.sentence === "No differences: the two sides are the same (1 line).", JSON.stringify(d));
+  d = sentence(["a", "b"], ["a", "b"], "hash");
+  check("comments: when no comment is found the note says so", same(d.notes, [NOTE + "lines that start with # and PowerShell comment blocks. None was found on either side."]), JSON.stringify(d.notes));
+  d = sentence([T + "only" + T], [], "spl");
+  check("comments: a side that held nothing but a comment is not called empty", d.sentence === "No differences with the options chosen (0 lines)."
+    && same(d.notes, [NOTE + SPLW + " Left out of Before: 1 whole line. Nothing was left out of After." + NUMS]), JSON.stringify(d));
+  m = PD.compare(text([T + "c" + T, "a"]), text(["a"]), { comments: "nope" });
+  check("comments: a choice the engine does not know is the same as none", m.a.nums === undefined && m.counts.removed === 1);
+
+  // where no comment mark is in the text, every choice must give what no choice gives
+  {
+    const words = ["index=main", "| stats count", "| eval x=1", "", "  ", "\tfoo", "foo", "Foo", "| where a>b", "caf\u{E9}", "\u{1F600} ok", "a b", "a  b", "<x/>", "}", "{", "end"];
+    const rand = rng(31337);
+    let bad = 0, pairs = 0, first = "";
+    for (let t = 0; t < 400; t++) {
+      const k = 1 + Math.floor(rand() * 9);
+      const pick = () => words[Math.floor(rand() * Math.min(k, words.length))] + (rand() < 0.2 ? String(Math.floor(rand() * 3)) : "");
+      const a = Array.from({ length: Math.floor(rand() * 40) }, pick), b = mutate(a, rand, words.slice(0, k), rand());
+      const base = PD.compare(text(a), text(b), {});
+      for (const kind of ["spl", "xml", "hash", "slash"]) {
+        const got = PD.compare(text(a), text(b), { comments: kind });
+        pairs++;
+        if (!same(got.rows, base.rows) || !same(got.a.lines, base.a.lines) || !same(got.b.lines, base.b.lines) || got.a.whole + got.a.part + got.b.whole + got.b.part !== 0
+          || PD.textReport(got, "L", "R", "plain").split("\n").filter((l) => !l.startsWith(NOTE)).join("\n") !== PD.textReport(base, "L", "R", "plain")) { bad++; first ||= JSON.stringify({ kind, a, b }); }
+      }
+    }
+    check(`comments: on text with no comment mark every choice gives the rows and the text copy of no choice (${pairs} runs)`, bad === 0, bad ? `${bad} differ, first ${first}` : "");
+  }
+
+  const big = text(Array.from({ length: 20000 }, (_, i) => (i % 2 ? `| eval f${i}="v${i}" ${T}note ${i}${T}` : `${T} comment line ${i} ${T}`)));
+  let t0 = performance.now();
+  m = PD.compare(big, big.replace("note 7" + T, "note seven" + T).replace('f9="v9"', 'f9="v9 edited"'), { comments: "spl" });
+  let ms = performance.now() - t0;
+  check("comments: 20,000 lines with a comment on every one", m.counts.changed === 1 && m.counts.same === 9999 && m.a.whole === 10000 && m.a.part === 10000 && PD.lineNo(m.a, m.rows.find((r) => r.t === PD.CHANGED).a) === 10, `${ms.toFixed(0)} ms`);
+  const longLine = Array.from({ length: 5000 }, (_, i) => `"s${i}" ${T}c${T}`).join(" ");
+  t0 = performance.now();
+  m = PD.compare(longLine + "\n", "", { comments: "spl" });
+  ms = performance.now() - t0;
+  check("comments: one line with 5,000 strings and 5,000 comments", m.a.lines[0] === Array.from({ length: 5000 }, (_, i) => `"s${i}"`).join(" "), `${longLine.length} characters, ${ms.toFixed(0)} ms`);
+}
+
 const out = { file: HTML, md5, bytes: bytes.length, lines: src.split("\n").length - 1, node: process.version, passed: results.length - failed, failed, results };
 fs.writeFileSync(path.join(SCRATCH, "engine_results.json"), JSON.stringify(out, null, 1));
 console.log(`\n${results.length - failed} passed, ${failed} failed. Ran on ${HTML}, ${out.lines} lines, md5 ${md5}.`);

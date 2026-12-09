@@ -682,6 +682,86 @@ try {
     await closePage(b, pw);
   }
 
+  // ================================================================ comments left out of the comparison
+  {
+    const logC = { console: [], requests: [], ids: [], failed: [], dialogs: [], choosers: [] };
+    const pc = await newPage(b);
+    watch(pc, logC);
+    await pc.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1080, deviceScaleFactor: 1, mobile: false });
+    await pc.send("Page.addScriptToEvaluateOnNewDocument", { source: STUBS });
+    await pc.goto(URL_);
+    const T = "`".repeat(3);
+    // A Splunk search before and after an edit. Its comments fill lines, end lines, sit inside a line and run over several lines.
+    const CA = [T + " Base search, v1.", "    Counts closures. " + T, "index=main sourcetype=foo", T + " old filter " + T, "| search action=blocked",
+      "| stats count by src " + T + "count per source" + T, "| eval a=1 " + T + "note" + T + " | eval b=2", "| sort - count"].join("\n") + "\n";
+    const CB = [T + " Base search, v2.", "    Counts closures.", "    A third line. " + T, "index=main sourcetype=foo", T + " new filter, see the review " + T, T + " second comment " + T,
+      "| search action=allowed", "| stats count by src " + T + "count per source ip" + T, "| eval a=1 | eval b=2", "| sort - count"].join("\n") + "\n";
+    const NOTE = "Comments are not compared and not shown: Splunk comments, which are text between three backticks and the comment macro. Left out of Before: 3 whole lines and the comments in 2 other lines. "
+      + "Left out of After: 5 whole lines and the comments in 1 other line. Line numbers are those of the pasted text.";
+    const fill = async (a, c) => { await pc.click(`document.getElementById("textA")`); await setText(pc, "textA", a); await pc.click(`document.getElementById("textB")`); await setText(pc, "textB", c); };
+    const pickComments = async (v) => {
+      const before = await pc.eval(`document.getElementById("result").dataset.run`);
+      await pc.eval(`(() => { const s = document.getElementById("optComments"); s.value = ${J(v)}; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+      await pc.waitFor(`document.getElementById("result").dataset.run !== ${J(before)}`, 10000, "the comparison to run again");
+    };
+    const notesOf = () => pc.eval(`[...document.querySelectorAll("#notes .note")].map((p) => p.textContent)`);
+    await fill(CA, CB);
+    await compare(pc);
+    const withComments = await pc.eval(text("summary"));
+    check("comments: they are compared until the option says otherwise", (await pc.eval(`document.getElementById("optComments").value`)) === "keep"
+      && withComments === "2 changes: 6 lines changed, 2 lines added. 2 lines are the same." && same(await notesOf(), []), withComments);
+    await pickComments("spl");
+    const cRows = await pc.eval(READ_ROWS), cTexts = await pc.eval(READ_TEXTS);
+    check("comments: with Splunk comments ignored the comparison runs again by itself, shows the search alone and numbers each line as in the pasted text",
+      (await pc.eval(text("summary"))) === "1 change: 1 line changed. 4 lines are the same."
+      && same(cRows, [["", 3, 4, ""], ["changed", 5, 7, ""], ["", 6, 8, ""], ["", 7, 9, ""], ["", 8, 10, ""]])
+      && same(cTexts, [["index=main sourcetype=foo", "index=main sourcetype=foo"], ["| search action=blocked", "| search action=allowed"], ["| stats count by src", "| stats count by src"],
+        ["| eval a=1 | eval b=2", "| eval a=1 | eval b=2"], ["| sort - count", "| sort - count"]]), J([await pc.eval(text("summary")), cRows]));
+    check("comments: a note says what was left out of each side, and the two boxes still hold the text as pasted, comments and all",
+      same(await notesOf(), [NOTE]) && (await pc.eval(`document.getElementById("textA").value`)) === CA && (await pc.eval(`document.getElementById("textB").value`)) === CB, J(await notesOf()));
+    {
+      const nT = await pc.eval("__clip.texts.length");
+      await pc.click(`document.getElementById("copyPlain")`);
+      await pc.waitFor(`__clip.texts.length > ${nT}`, 5000, "the text copy without comments");
+      const gotT = await pc.eval("__clip.texts[__clip.texts.length - 1]");
+      const nI = await pc.eval("__clip.images.length");
+      await pc.click(`document.getElementById("copyImage")`);
+      await pc.waitFor(`__clip.images.length > ${nI}`, 15000, "the picture without comments");
+      const pP = Buffer.from(await pc.eval("__clip.images[__clip.images.length - 1].b64"), "base64"), dP = decodePng(pP), lpP = await pc.eval("PD.lastPicture");
+      fs.writeFileSync(path.join(SCRATCH, "picture_comments.png"), pP);
+      check("comments: the text copy and the picture carry the same rows, with the line numbers of the pasted text",
+        gotT === "Comparison of Before and After\n1 change: 1 line changed. 4 lines are the same.\n" + NOTE + "\n\nChange 1 of 1: line 5 changed\nBefore, line 5:\n    | search action=blocked\nAfter, line 7:\n    | search action=allowed"
+        && same(lpP.rows.map((r) => [r.t].concat(r.n)), [[0, 3, 4], [1, 5, 7], [0, 6, 8], [0, 7, 9], [0, 8, 10]]) && dP.width === lpP.pixelW && dP.height === lpP.pixelH,
+        J(lpP.rows.map((r) => [r.t].concat(r.n))) + " " + gotT.slice(-120));
+    }
+    await pickComments("keep");
+    check("comments: back on keep they are compared again", (await pc.eval(text("summary"))) === withComments && same(await notesOf(), []));
+    // One small pair for each other choice, to show that every choice of the option reaches the comparison.
+    const others = [
+      ["xml", "<form>\n  <!-- old note -->\n  <label>One</label>\n</form>\n", "<form>\n  <!-- new note,\n       on two lines -->\n  <label>Two</label>\n</form>\n",
+        "1 change: 1 line changed. 2 lines are the same.", [["", 1, 1, ""], ["changed", 3, 4, ""], ["", 4, 5, ""]]],
+      ["hash", "# first note\n$limit = 100\nWrite-Output $limit\n", "# second note\n# and a third\n$limit = 250\nWrite-Output $limit\n",
+        "1 change: 1 line changed. 1 line is the same.", [["changed", 2, 3, ""], ["", 3, 4, ""]]],
+      ["slash", "// first note\nlet limit = 100;\nprint(limit);\n", "/* second note\n   on two lines */\nlet limit = 250;\nprint(limit);\n",
+        "1 change: 1 line changed. 1 line is the same.", [["changed", 2, 3, ""], ["", 3, 4, ""]]],
+    ];
+    const seenC = [];
+    for (const [kind, a, c, wantSummary, wantRows] of others) {
+      await pickComments("keep");
+      await fill(a, c);
+      await compare(pc);
+      const plain = await pc.eval(text("summary"));
+      await pickComments(kind);
+      seenC.push({ kind, plain, summary: await pc.eval(text("summary")), rows: await pc.eval(READ_ROWS), ok: false, wantSummary, wantRows });
+      const x = seenC[seenC.length - 1];
+      x.ok = x.plain !== wantSummary && x.summary === wantSummary && same(x.rows, wantRows);
+    }
+    check("comments: the choices for XML, for lines that start with # and for lines that start with // each leave their comments out", seenC.every((x) => x.ok),
+      J(seenC.map((x) => [x.kind, x.plain, x.summary, x.rows])));
+    check("comments: no console error or warning on that page", logC.console.length === 0 && logC.dialogs.length === 0, J(logC.console.slice(0, 3)));
+    await closePage(b, pc);
+  }
+
   // ================================================================ the setting of the system, light or dark, changes nothing
   {
     const seen = [];
@@ -723,7 +803,7 @@ try {
       const cell = { ch: probe.getBoundingClientRect().width, lh: probe.getBoundingClientRect().height };
       probe.remove();
       const out = {};
-      for (const id of ["paneA", "paneB", "nameA", "nameB", "openA", "clearA", "openB", "clearB", "textA", "textB", "capA", "capB", "compare", "swap", "optSpace", "optCase", "optContext", "optAll",
+      for (const id of ["paneA", "paneB", "nameA", "nameB", "openA", "clearA", "openB", "clearB", "textA", "textB", "capA", "capB", "compare", "swap", "optSpace", "optCase", "optComments", "optContext", "optAll",
         "result", "resTitle", "summary", "copyImage", "copyMd", "copyJira", "copyPlain", "saveImage", "legend", "diff"]) out[id] = box(document.getElementById(id));
       out.key = box(document.querySelector(".cmdline .key"));
       out.firstRow = box(document.querySelector("#rows tr"));
@@ -731,7 +811,7 @@ try {
     })()`;
     const mid = (r) => r.y + r.h / 2;
     const near = (x, y, by = 1.5) => Math.abs(x - y) <= by;
-    const CMD = ["compare", "key", "swap", "optSpace", "optCase", "optContext", "optAll"];
+    const CMD = ["compare", "key", "swap", "optSpace", "optCase", "optComments", "optContext", "optAll"];
     const table = [];
     let pageAt1440 = null;
     for (const W of [1920, 1440, 1280, 1024]) {
@@ -775,7 +855,8 @@ try {
     const all = (f) => table.every(f);
     check("layout: at 1920, 1440, 1280 and 1024 px wide nothing runs off the side, with and without a result", all((r) => r.noSideScroll), J(table.map((r) => [r.width, r.noSideScroll, r.cell])));
     check("layout: the two boxes sit side by side, the same size, each with 10 lines of text", all((r) => r.sideBySide && r.textRows[0] === 10 && r.textRows[1] === 10), J(table.map((r) => [r.width, r.sideBySide, r.textRows])));
-    check("layout: Compare, its key, Swap and the four options sit on one line at every width", all((r) => Object.values(r.commandLine).every((n) => n === 1)), J(table.map((r) => [r.width, r.commandLine])));
+    check("layout: Compare, its key, Swap and the five options sit on one line at 1920, 1440 and 1280 px, and on two lines at 1024 px",
+      all((r) => Math.max(...Object.values(r.commandLine)) === (r.width === 1024 ? 2 : 1) && r.commandLine.compare === 1), J(table.map((r) => [r.width, r.commandLine])));
     check("layout: the names and the open and clear buttons sit on the top border of their box, the comparison title on the top border of the result, the captions on the bottom border",
       all((r) => r.onTopBorder && r.onBottomBorder), J(table.map((r) => [r.width, r.onTopBorder, r.onBottomBorder])));
     check("layout: with the page at its top, the result box and the first row of its table start inside a screen 1080 px tall",
@@ -851,6 +932,7 @@ try {
         mono: [w("iiiiiiiiii"), w("WWWWWWWWWW")], sizes: [...new Set([...document.querySelectorAll("body *")].filter((e) => e.getClientRects().length && !e.closest("#imgBox")).map((e) => cs(e).fontSize))],
         options: [...document.querySelectorAll(".cmdline .opt")].map((l) => [l.textContent.trim().split(/\\s*\\n\\s*/)[0], l.title]),
         optionWords: [...document.querySelectorAll("#optSpace option")].map((o) => [o.value, o.textContent, o.title]),
+        commentWords: [...document.querySelectorAll("#optComments option")].map((o) => [o.value, o.textContent, o.title]),
         key: [document.querySelector(".cmdline .key").textContent, document.querySelector(".cmdline .key").title],
         top: [document.querySelector(".topline h1").textContent.trim(), document.querySelector(".topline .about").textContent], paragraphs: document.querySelectorAll(".topline ~ p.lede, .lede").length };
     })()`);
@@ -865,12 +947,16 @@ try {
       same(look.buttons.map((x) => [x.id, x.words, x.tip]), [["openA", "open", "Open a file from disk"], ["clearA", "clear", "Empty this box"], ["openB", "open", "Open a file from disk"], ["clearB", "clear", "Empty this box"],
         ["compare", "compare", "Compare the two texts"], ["swap", "swap", "Swap the two sides"], ["copyImage", "image", "Copy the comparison as a picture"], ["copyMd", "markdown", "Copy as Markdown"],
         ["copyJira", "jira wiki", "Copy as Jira wiki markup"], ["copyPlain", "text", "Copy as plain text"], ["saveImage", "png", "Save the picture as a PNG file"]]), J(look.buttons.map((x) => [x.id, x.words, x.tip])));
-    check("look: the four options are short words with their full wording as a tip, and the key for Compare is named beside it",
-      same(look.options, [["spacing", "How spaces and tabs are compared"], ["ignore case", "Ignore upper and lower case"], ["context", "Unchanged lines shown around each change"], ["every line", "Show every line, changed or not"]])
+    check("look: the five options are short words with their full wording as a tip, and the key for Compare is named beside it",
+      same(look.options, [["spacing", "How spaces and tabs are compared"], ["ignore case", "Ignore upper and lower case"], ["comments", "Compare comments, or leave them out"],
+        ["context", "Unchanged lines shown around each change"], ["every line", "Show every line, changed or not"]])
+      && same(look.commentWords, [["keep", "keep", "Compare comments like any other text"], ["spl", "ignore spl", "Leave out Splunk comments: text between three backticks, and the comment macro"],
+        ["xml", "ignore xml, spl", "Leave out XML comments and Splunk comments, for dashboards"], ["hash", "ignore # lines", "Leave out lines that start with # and PowerShell comment blocks"],
+        ["slash", "ignore // lines", "Leave out lines that start with // and comment blocks that open a line"]])
       && same(look.optionWords, [["exact", "exact", "Compare spaces and tabs exactly"], ["ends", "ignore at start and end", "Ignore spacing at the start and end of lines"], ["all", "ignore all", "Ignore all spacing"]])
-      && same(look.key, ["ctrl+enter", "Ctrl+Enter also compares"]), J([look.options, look.optionWords, look.key]));
+      && same(look.key, ["ctrl+enter", "Ctrl+Enter also compares"]), J([look.options, look.optionWords, look.commentWords, look.key]));
     check("look: the top of the page is one line, the name with the version and one phrase, and no paragraph of instructions",
-      look.top[0] === "pastediff 2.1" && look.top[1] === "runs in this page only: nothing is sent, nothing is saved" && look.paragraphs === 0, J(look.top));
+      look.top[0] === "pastediff 2.2" && look.top[1] === "runs in this page only: nothing is sent, nothing is saved" && look.paragraphs === 0, J(look.top));
     check("look: the table has no cell borders and no drawn lines between cells", look.borders === 0 && look.lines === 0 && look.cellCount > 50, `${look.cellCount} cells read, ${look.borders} with a border, ${look.lines} with a drawn line`);
     check("look: removed text is tinted with the red of the theme and added text with its green, the exact characters in a darker shade, and the empty side darker than the page",
       !!look.del.bg && !!look.ins.bg && look.del.bg[0] > look.del.bg[1] && look.ins.bg[1] > look.ins.bg[0] && !eq(look.mkd.bg, look.del.bg) && !eq(look.mki.bg, look.ins.bg)
@@ -879,7 +965,7 @@ try {
     check("look: text stays readable on every tint, at a contrast of 4.5 to 1 or more", Object.values(look.contrast).every((x) => x >= 4.5), J(Object.fromEntries(Object.entries(look.contrast).map(([k, v]) => [k, Math.round(v * 100) / 100]))));
 
     // ---- the keyboard: the Tab key reaches every control in order, and each one shows where the focus is
-    const ORDER = ["nameA", "openA", "clearA", "textA", "nameB", "openB", "clearB", "textB", "compare", "swap", "optSpace", "optCase", "optContext", "optAll", "copyImage", "copyMd", "copyJira", "copyPlain", "saveImage"];
+    const ORDER = ["nameA", "openA", "clearA", "textA", "nameB", "openB", "clearB", "textB", "compare", "swap", "optSpace", "optCase", "optComments", "optContext", "optAll", "copyImage", "copyMd", "copyJira", "copyPlain", "saveImage"];
     const SIG = (id) => `(() => { const e = document.getElementById(${J(id)}), c = getComputedStyle(e), q = getComputedStyle(e, "::before"), pane = e.closest(".pane");
       return [c.backgroundColor, c.color, c.boxShadow, c.textDecorationLine, c.fontWeight, q.color, q.backgroundColor, pane ? getComputedStyle(pane, "::before").borderTopColor : ""].join(" / "); })()`;
     await pl.eval(`(() => { if (document.activeElement) document.activeElement.blur(); window.scrollTo(0, 0); })()`);
@@ -902,7 +988,7 @@ try {
         swapped = (await pl.eval(`document.getElementById("textA").value`)) === AFTER && (await pl.eval(`document.getElementById("textB").value`)) === BEFORE && (await pl.eval("document.activeElement.id")) === "swap";
       }
     }
-    check("keyboard: the Tab key reaches all 19 controls in the order they are read, and each shows a focus mark",
+    check("keyboard: the Tab key reaches all 20 controls in the order they are read, and each shows a focus mark",
       walk.every((x) => x.at === x.want && x.marked), J(walk.filter((x) => x.at !== x.want || !x.marked).slice(0, 4)) + " " + walk.map((x) => x.at).join(" "));
     check("keyboard: Enter on the focused Swap button swaps the two sides", swapped === true);
     await closePage(b, pl);

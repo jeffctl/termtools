@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Paste Diff v2.1, 2026-12-09. One file. It runs offline, sends nothing and stores nothing. -->
+<!-- Paste Diff v2.2, 2026-12-09. One file. It runs offline, sends nothing and stores nothing. -->
 <html lang="en" translate="no" data-webtui-theme="catppuccin-mocha">
 <head>
 <meta charset="utf-8">
@@ -230,6 +230,15 @@ tr.gap td, tr.more td { background-color: var(--background1); color: var(--muted
       </select>
     </label>
     <label class="opt" title="Ignore upper and lower case"><input type="checkbox" is-="checkbox" id="optCase"> ignore case</label>
+    <label class="opt" title="Compare comments, or leave them out">comments
+      <select id="optComments">
+        <option value="keep" selected title="Compare comments like any other text">keep</option>
+        <option value="spl" title="Leave out Splunk comments: text between three backticks, and the comment macro">ignore spl</option>
+        <option value="xml" title="Leave out XML comments and Splunk comments, for dashboards">ignore xml, spl</option>
+        <option value="hash" title="Leave out lines that start with # and PowerShell comment blocks">ignore # lines</option>
+        <option value="slash" title="Leave out lines that start with // and comment blocks that open a line">ignore // lines</option>
+      </select>
+    </label>
     <label class="opt" title="Unchanged lines shown around each change">context
       <input type="number" id="optContext" min="0" max="999" step="1" value="3">
     </label>
@@ -299,6 +308,23 @@ var PD = (function () {
   var HIDDEN = /[ \t\u0000-\u0008\u000B-\u001F\u007F-\u009F\u{A0}\u{AD}\u{1680}\u{180E}\u{2000}-\u{200F}\u{2028}-\u{202F}\u{205F}-\u{206F}\u{3000}\u{FEFF}\u{FFF9}-\u{FFFB}]+/gu;
   var ENCODINGS = { 'utf-8': 'UTF-8', 'utf-16le': 'UTF-16 little endian', 'utf-16be': 'UTF-16 big endian', 'windows-1252': 'Windows-1252' };
 
+  // The comment forms behind each choice of the comments option. A block runs from its opening mark to its closing mark
+  // and can span lines. gap: the comment stands for a space, which is how the Splunk search processor reads it.
+  // quotes: a mark inside a double quoted string is text, not a comment. line: a mark that makes the rest of a line a
+  // comment when only spacing stands ahead of it. anchored: a block counts only where it opens a line.
+  var TICKS = { open: '```', close: '```', gap: true };
+  var MACRO = { open: /`\s*comment\s*\(\s*"/g, close: /"\s*\)\s*`/g, gap: true };
+  var COMMENTS = {
+    spl: { blocks: [TICKS, MACRO], quotes: true, line: '', anchored: false,
+      words: 'Splunk comments, which are text between three backticks and the comment macro' },
+    xml: { blocks: [{ open: '<!--', close: '-->', gap: false }, TICKS, MACRO], quotes: false, line: '', anchored: false,
+      words: 'XML comments and Splunk comments' },
+    hash: { blocks: [{ open: '<#', close: '#>', gap: false }], quotes: false, line: '#', anchored: false,
+      words: 'lines that start with # and PowerShell comment blocks' },
+    slash: { blocks: [{ open: '/*', close: '*/', gap: false }], quotes: false, line: '//', anchored: true,
+      words: 'lines that start with // and comment blocks that open a line' }
+  };
+
   function fmt(n) {
     var s = String(n), out = '';
     while (s.length > 3) { out = ',' + s.slice(-3) + out; s = s.slice(0, -3); }
@@ -323,6 +349,107 @@ var PD = (function () {
     if (start < len) lines.push(text.substring(start));
     return { lines: lines, lf: lf, crlf: crlf, cr: cr, finalBreak: finalBreak };
   }
+
+  // Where a mark sits in a line at or after a place, as [index, length], or null. A mark is a string or a pattern.
+  function findMark(mark, line, from) {
+    var i, x;
+    if (typeof mark === 'string') { i = line.indexOf(mark, from); return i < 0 ? null : [i, mark.length]; }
+    mark.lastIndex = from; x = mark.exec(line);
+    return x ? [x.index, x[0].length] : null;
+  }
+
+  // The place of the quote that closes a string, or -1. A backslash takes the character after it along.
+  function endQuote(line, from) {
+    var x = from, c;
+    while (x < line.length) { c = line.charCodeAt(x); if (c === 92) x += 2; else if (c === 34) return x; else x++; }
+    return -1;
+  }
+
+  // Takes the comments out of the lines of one side. A line that held nothing but a comment is dropped, a line that
+  // held a comment beside other text keeps the other text. nums gives each kept line the number it had in the pasted
+  // text. A mark that is never closed is left as text, so a slip in the text shows more, never less.
+  function leaveOut(S, kind) {
+    var spec = COMMENTS[kind], src = S.lines, kept = [], nums = [], whole = 0, part = 0;
+    var dead = [], noQuote = !spec.quotes, blk = null, inStr = false;
+    var i, b, L, p, q, f, s, e, out, any, gap, hit, best, bestB, nx, sq;
+    function blank(t) { return !/\S/.test(t); }
+    // Joins the text kept ahead of a comment to the text kept after it.
+    function join(a, t, sp) {
+      if (blank(a)) return a + t.replace(/^\s+/, '');
+      if (t === '') return a.replace(/\s+$/, '');
+      if (/\s$/.test(a) && /^\s/.test(t)) return a.replace(/\s+$/, '') + t;
+      if (sp && !/\s$/.test(a) && !/^\s/.test(t)) return a + ' ' + t;
+      return a + t;
+    }
+    function closesLater(mark, li, from) {
+      var r = li, at = from;
+      while (r < src.length) { if (findMark(mark, src[r], at)) return true; r++; at = 0; }
+      return false;
+    }
+    function quoteLater(li) {
+      var r = li;
+      while (r < src.length) { if (endQuote(src[r], 0) >= 0) return true; r++; }
+      return false;
+    }
+    for (i = 0; i < src.length; i++) {
+      L = src[i]; p = 0; q = 0; out = ''; any = false; gap = false; nx = []; sq = -2;
+      for (;;) {
+        if (blk) {
+          hit = findMark(blk.close, L, q);
+          any = true; gap = blk.gap;
+          if (!hit) { p = L.length; break; }
+          p = q = hit[0] + hit[1]; blk = null;
+          continue;
+        }
+        if (inStr) {
+          e = endQuote(L, q);
+          if (e < 0) break;
+          q = e + 1; inStr = false;
+          continue;
+        }
+        // The first place that is not spacing, when nothing but spacing is kept so far on this line.
+        f = -1;
+        if ((spec.line || spec.anchored) && blank(out)) {
+          f = p; while (f < L.length && /\s/.test(L.charAt(f))) f++;
+          if (f < q || f >= L.length) f = -1;
+        }
+        if (spec.line && f >= 0 && L.startsWith(spec.line, f)) { any = true; gap = false; p = L.length; break; }
+        best = null; bestB = -1;
+        for (b = 0; b < spec.blocks.length; b++) {
+          if (dead[b]) continue;
+          if (spec.anchored) hit = f >= 0 && L.startsWith(spec.blocks[b].open, f) ? [f, spec.blocks[b].open.length] : null;
+          else {
+            if (nx[b] === undefined || (nx[b] !== null && nx[b][0] < q)) nx[b] = findMark(spec.blocks[b].open, L, q);
+            hit = nx[b];
+          }
+          if (hit && (best === null || hit[0] < best[0])) { best = hit; bestB = b; }
+        }
+        if (!noQuote) {
+          if (sq === -2 || (sq >= 0 && sq < q)) sq = L.indexOf('"', q);
+          s = sq;
+        } else s = -1;
+        if (s >= 0 && (best === null || s < best[0])) {
+          e = endQuote(L, s + 1);
+          if (e >= 0) { q = e + 1; continue; }
+          if (quoteLater(i + 1)) { inStr = true; break; }
+          noQuote = true;
+          continue;
+        }
+        if (best === null) break;
+        if (!closesLater(spec.blocks[bestB].close, i, best[0] + best[1])) { dead[bestB] = true; continue; }
+        out = any ? join(out, L.substring(p, best[0]), gap) : L.substring(p, best[0]);
+        any = true; blk = spec.blocks[bestB]; gap = blk.gap; p = q = best[0] + best[1];
+      }
+      if (!any) { kept.push(L); nums.push(i + 1); continue; }
+      out = join(out, L.substring(p), gap);
+      if (blank(out)) { whole++; continue; }
+      part++; kept.push(out); nums.push(i + 1);
+    }
+    S.total = src.length; S.lines = kept; S.nums = nums; S.whole = whole; S.part = part;
+  }
+
+  // The number a line had in the pasted text. It is its place in the list, unless comments were left out.
+  function numOf(S, i) { return S.nums ? S.nums[i] : i + 1; }
 
   function keyOf(line, opts) {
     var k = line;
@@ -510,12 +637,19 @@ var PD = (function () {
     var opts = {
       space: o.space === 'ends' || o.space === 'all' ? o.space : 'exact',
       ignoreCase: !!o.ignoreCase,
+      comments: Object.prototype.hasOwnProperty.call(COMMENTS, o.comments) ? o.comments : '',
       eolA: !!o.eolA, eolB: !!o.eolB,
       fileA: o.fileA || null, fileB: o.fileB || null
     };
-    var A = splitLines(textA), B = splitLines(textB), n = A.lines.length, m = B.lines.length;
+    var A = splitLines(textA), B = splitLines(textB), rawSame = true, i, k, id;
+    if (opts.comments) {
+      rawSame = A.lines.length === B.lines.length;
+      for (i = 0; rawSame && i < A.lines.length; i++) if (A.lines[i] !== B.lines[i]) rawSame = false;
+      leaveOut(A, opts.comments); leaveOut(B, opts.comments);
+    }
+    var n = A.lines.length, m = B.lines.length;
     var norm = opts.space !== 'exact' || opts.ignoreCase;
-    var ids = new Map(), ia = new Int32Array(n), ib = new Int32Array(m), i, k, id;
+    var ids = new Map(), ia = new Int32Array(n), ib = new Int32Array(m);
     for (i = 0; i < n; i++) {
       k = norm ? keyOf(A.lines[i], opts) : A.lines[i];
       id = ids.get(k); if (id === undefined) { id = ids.size; ids.set(k, id); }
@@ -565,7 +699,7 @@ var PD = (function () {
       blk.r1 = r; blk.a1 = ca; blk.b1 = cb;
       blocks.push(blk);
     }
-    return { a: A, b: B, rows: rows, blocks: blocks, counts: counts, approx: d.approx, opts: opts };
+    return { a: A, b: B, rows: rows, blocks: blocks, counts: counts, approx: d.approx, opts: opts, rawSame: rawSame };
   }
 
   function tokens(s) {
@@ -677,10 +811,19 @@ var PD = (function () {
     return 'mixed line endings (' + parts.join(', ') + ')';
   }
 
+  // What the comments option took out of one side, in words.
+  function leftOut(name, S) {
+    var p = [];
+    if (S.whole) p.push(count(S.whole, 'whole line', 'whole lines'));
+    if (S.part) p.push('the comments in ' + (S.whole ? count(S.part, 'other line', 'other lines') : count(S.part, 'line', 'lines')));
+    return p.length ? 'Left out of ' + name + ': ' + p.join(' and ') + '.' : 'Nothing was left out of ' + name + '.';
+  }
+
   // The title, the summary sentence and the notes, in plain words.
   function describe(model, nameA, nameB) {
     var c = model.counts, o = model.opts, nb = model.blocks.length;
     var la = model.a.lines.length, lb = model.b.lines.length;
+    var ra = model.a.nums ? model.a.total : la, rb = model.b.nums ? model.b.total : lb;
     var notes = [], fileNotes = [], ign = [], parts = [], sentence, ea, eb, t;
     if (o.space === 'ends') ign.push('spacing at the start and end of lines');
     else if (o.space === 'all') ign.push('all spacing');
@@ -688,6 +831,12 @@ var PD = (function () {
     if (ign.length) {
       t = 'Compared ignoring ' + ign.join(' and ') + '.';
       if (c.ignoredOnly) t += ' ' + count(c.ignoredOnly, 'line differs', 'lines differ') + ' only in that way and ' + (c.ignoredOnly === 1 ? 'is' : 'are') + ' counted as the same.';
+      notes.push(t);
+    }
+    if (o.comments) {
+      t = 'Comments are not compared and not shown: ' + COMMENTS[o.comments].words + '.';
+      if (model.a.whole + model.a.part + model.b.whole + model.b.part === 0) t += ' None was found on either side.';
+      else t += ' ' + leftOut(nameA, model.a) + ' ' + leftOut(nameB, model.b) + ' Line numbers are those of the pasted text.';
       notes.push(t);
     }
     if (o.eolA && o.eolB) {
@@ -705,9 +854,9 @@ var PD = (function () {
       }
     }
     if (nb === 0) {
-      if (la === 0 && lb === 0) sentence = 'Both sides are empty.';
+      if (ra === 0 && rb === 0) sentence = 'Both sides are empty.';
       else if (fileNotes.length) sentence = 'No lines differ (' + count(la, 'line', 'lines') + '), but the two sides are not identical.';
-      else if (c.ignoredOnly) sentence = 'No differences with the options chosen (' + count(la, 'line', 'lines') + ').';
+      else if (c.ignoredOnly || !model.rawSame) sentence = 'No differences with the options chosen (' + count(la, 'line', 'lines') + ').';
       else sentence = 'No differences: the two sides are the same (' + count(la, 'line', 'lines') + ').';
     } else {
       if (c.changed) parts.push(count(c.changed, 'line', 'lines') + ' changed');
@@ -742,22 +891,22 @@ var PD = (function () {
     return items;
   }
 
-  function rangeWords(from, to) {
-    return to - from === 1 ? 'line ' + (from + 1) : 'lines ' + (from + 1) + ' to ' + to;
+  function rangeWords(S, from, to) {
+    return to - from === 1 ? 'line ' + numOf(S, from) : 'lines ' + numOf(S, from) + ' to ' + numOf(S, to - 1);
   }
 
   function blockTitle(model, blk) {
     var n = blk.a1 - blk.a0, m = blk.b1 - blk.b0, i, row, note, worst = 'spacing';
-    if (m === 0) return rangeWords(blk.a0, blk.a1) + ' removed';
-    if (n === 0) return count(m, 'line', 'lines') + ' added ' + (blk.a0 === 0 ? 'at the top' : 'after line ' + blk.a0);
-    if (!blk.allPaired) return rangeWords(blk.a0, blk.a1) + ' replaced by ' + rangeWords(blk.b0, blk.b1);
+    if (m === 0) return rangeWords(model.a, blk.a0, blk.a1) + ' removed';
+    if (n === 0) return count(m, 'line', 'lines') + ' added ' + (blk.a0 === 0 ? 'at the top' : 'after line ' + numOf(model.a, blk.a0 - 1));
+    if (!blk.allPaired) return rangeWords(model.a, blk.a0, blk.a1) + ' replaced by ' + rangeWords(model.b, blk.b0, blk.b1);
     for (i = blk.r0; i < blk.r1; i++) {
       row = model.rows[i];
       note = pairNote(model.a.lines[row.a], model.b.lines[row.b]);
       if (!note) { worst = ''; break; }
       if (note === 'hidden') worst = 'hidden';
     }
-    return rangeWords(blk.a0, blk.a1) + ' changed' + (worst === 'spacing' ? ', spacing only' : worst === 'hidden' ? ', hidden characters only' : '');
+    return rangeWords(model.a, blk.a0, blk.a1) + ' changed' + (worst === 'spacing' ? ', spacing only' : worst === 'hidden' ? ', hidden characters only' : '');
   }
 
   // The list of changes in words, as plain text, as Markdown or as Jira wiki markup.
@@ -779,9 +928,9 @@ var PD = (function () {
     }
     function bold(s) { return md ? '**' + s + '**' : jira ? '*' + s + '*' : s; }
     function gap() { if (md) out.push(''); }
-    function side(name, lines, from, to) {
-      var q, marker = false;
-      gap(); out.push(name + ', ' + rangeWords(from, to) + ':'); gap();
+    function side(name, S, from, to) {
+      var q, marker = false, lines = S.lines;
+      gap(); out.push(name + ', ' + rangeWords(S, from, to) + ':'); gap();
       if (md) { out.push(fence); for (q = from; q < to; q++) out.push(lines[q]); out.push(fence); }
       else if (jira) {
         for (q = from; q < to; q++) if (lines[q].indexOf('{noformat}') !== -1) marker = true;
@@ -796,8 +945,8 @@ var PD = (function () {
       blk = model.blocks[i];
       out.push('');
       out.push(bold('Change ' + fmt(i + 1) + ' of ' + fmt(nb) + ': ' + blockTitle(model, blk)));
-      if (blk.a1 > blk.a0) side(nameA, model.a.lines, blk.a0, blk.a1);
-      if (blk.b1 > blk.b0) side(nameB, model.b.lines, blk.b0, blk.b1);
+      if (blk.a1 > blk.a0) side(nameA, model.a, blk.a0, blk.a1);
+      if (blk.b1 > blk.b0) side(nameB, model.b, blk.b0, blk.b1);
     }
     return out.join('\n');
   }
@@ -818,9 +967,9 @@ var PD = (function () {
   }
 
   return {
-    version: '1.1', SAME: SAME, CHANGED: CHANGED, REMOVED: REMOVED, ADDED: ADDED, ENCODINGS: ENCODINGS,
+    version: '2.2', SAME: SAME, CHANGED: CHANGED, REMOVED: REMOVED, ADDED: ADDED, ENCODINGS: ENCODINGS,
     fmt: fmt, count: count, splitLines: splitLines, compare: compare, markPair: markPair, buildSegments: buildSegments,
-    eolWords: eolWords, describe: describe, layout: layout, textReport: textReport, decodeBytes: decodeBytes
+    eolWords: eolWords, describe: describe, layout: layout, textReport: textReport, decodeBytes: decodeBytes, lineNo: numOf
   };
 })();
 /* ENGINE-END */
@@ -829,8 +978,8 @@ var PD = (function () {
 (function () {
   'use strict';
 
-  // The engine above is byte for byte the one of 1.1. The version of the whole file is set here.
-  PD.version = '2.1';
+  // The version of the whole file is set here.
+  PD.version = '2.2';
 
   var MAX_FILE = 25 * 1024 * 1024;
   var MAX_SCREEN_ROWS = 4000;
@@ -979,7 +1128,7 @@ var PD = (function () {
       var t0 = performance.now(), model, t1;
       try {
         model = PD.compare(ta, tb, {
-          space: $('optSpace').value, ignoreCase: $('optCase').checked,
+          space: $('optSpace').value, ignoreCase: $('optCase').checked, comments: $('optComments').value,
           eolA: sides.a.fileText !== null, eolB: sides.b.fileText !== null,
           fileA: sides.a.fileInfo, fileB: sides.b.fileInfo
         });
@@ -1044,7 +1193,7 @@ var PD = (function () {
     for (k = 0; k < 2; k++) {
       idx = k ? row.b : row.a;
       tint = tintOf(row, k ? 'b' : 'a');
-      num = el('td', 'num' + (tint ? ' ' + tint : ''), idx >= 0 ? String(idx + 1) : '');
+      num = el('td', 'num' + (tint ? ' ' + tint : ''), idx >= 0 ? String(PD.lineNo(k ? cur.model.b : cur.model.a, idx)) : '');
       txt = el('td', 'txt' + (tint ? ' ' + tint : ''));
       if (idx >= 0) {
         segs = segsOf(row, k ? 'b' : 'a');
@@ -1262,7 +1411,7 @@ var PD = (function () {
       y += (legend.length ? legend[legend.length - 1].line + 1 : 1) * 22 + 8;
 
       var xNumA = x0 + colChange, xTextA = xNumA + P.colNum, xNumB = xTextA + textW, xTextB = xNumB + P.colNum, xEnd = xTextB + textW;
-      var top = y, word, tint, runs, rx, by, k, side;
+      var top = y, word, tint, runs, rx, by, k, side, drawn;
       out.cols = { change: x0, numA: xNumA, textA: xTextA, numB: xNumB, textB: xTextB, end: xEnd, textW: textW };
       g.fillStyle = C.head; g.fillRect(x0, y, bodyW, P.headH);
       g.fillStyle = C.text; g.font = F.bold;
@@ -1286,7 +1435,7 @@ var PD = (function () {
           g.textAlign = 'left';
           out.rows.push({ y: y, h: it.h, t: -1 });
         } else {
-          row = it.row;
+          row = it.row; drawn = [0, 0];
           for (k = 0; k < 2; k++) {
             side = k ? 'b' : 'a';
             tint = tintOf(row, side);
@@ -1296,7 +1445,8 @@ var PD = (function () {
             }
             if ((k ? row.b : row.a) < 0) continue;
             g.font = F.num; g.fillStyle = C.muted; g.textAlign = 'right';
-            g.fillText(String((k ? row.b : row.a) + 1), (k ? xTextB : xTextA) - P.padX, y + P.padY + 13);
+            drawn[k] = PD.lineNo(k ? model.b : model.a, k ? row.b : row.a);
+            g.fillText(String(drawn[k]), (k ? xTextB : xTextA) - P.padX, y + P.padY + 13);
             g.textAlign = 'left'; g.font = F.mono;
             runs = k ? it.R : it.L;
             for (j = 0; j < runs.length; j++) {
@@ -1322,7 +1472,7 @@ var PD = (function () {
           }
           g.fillStyle = C.rowLine; g.fillRect(xNumA, y, 1, it.h); g.fillRect(xTextA, y, 1, it.h); g.fillRect(xTextB, y, 1, it.h);
           g.fillStyle = C.line; g.fillRect(xNumB, y, 1, it.h);
-          out.rows.push({ y: y, h: it.h, t: row.t });
+          out.rows.push({ y: y, h: it.h, t: row.t, n: drawn });
         }
         y += it.h;
         g.fillStyle = C.rowLine; g.fillRect(x0, y - 1, bodyW, 1);
@@ -1472,6 +1622,7 @@ var PD = (function () {
   $('swap').addEventListener('click', swapSides);
   $('optSpace').addEventListener('change', function () { if (cur) compareNow(); });
   $('optCase').addEventListener('change', function () { if (cur) compareNow(); });
+  $('optComments').addEventListener('change', function () { if (cur) compareNow(); });
   $('optContext').addEventListener('input', function () { if (cur) renderTable(); });
   $('optAll').addEventListener('change', function () { if (cur) renderTable(); else $('optContext').disabled = $('optAll').checked; });
   $('copyImage').addEventListener('click', copyImage);
