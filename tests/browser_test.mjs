@@ -602,6 +602,86 @@ try {
     await closePage(b, p4);
   }
 
+  // ================================================================ long lines in the boxes, and lines that were replaced by other lines
+  {
+    const logW = { console: [], requests: [], ids: [], failed: [], dialogs: [], choosers: [] };
+    const pw = await newPage(b);
+    watch(pw, logW);
+    await pw.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1080, deviceScaleFactor: 1, mobile: false });
+    await pw.send("Page.addScriptToEvaluateOnNewDocument", { source: STUBS });
+    await pw.goto(URL_);
+    // Three lines: 120 words, a run of 400 characters with no space in it, and a line with a tab and a run of spaces.
+    const LONG_A = [Array.from({ length: 120 }, (_, i) => "word" + i).join(" "), "x".repeat(400), "a\tb    c"].join("\n") + "\n";
+    const LONG_B = LONG_A.replace("word7 ", "WORD7 ");
+    await pw.click(`document.getElementById("textA")`);
+    await setText(pw, "textA", LONG_A);
+    await pw.click(`document.getElementById("textB")`);
+    await setText(pw, "textB", LONG_B);
+    await sleep(350);
+    const boxes = await pw.eval(`["textA", "textB", "textOut"].map((id) => { const t = document.getElementById(id), c = getComputedStyle(t), lh = parseFloat(c.lineHeight);
+      return { id, value: t.value, wrap: t.wrap, whiteSpace: c.whiteSpace, sideways: t.scrollWidth - t.clientWidth, drawn: Math.round(t.scrollHeight / lh), tall: Math.round(t.clientHeight / lh) }; })`);
+    check("boxes: a long line wraps inside its box and nothing scrolls sideways, and the box still holds the text as it was pasted, 3 lines with no line break added",
+      boxes[0].value === LONG_A && boxes[1].value === LONG_B && boxes.slice(0, 2).every((x) => x.sideways <= 0 && x.drawn > 10 && x.tall === 10)
+      && boxes.every((x) => x.wrap === "soft" && x.whiteSpace === "pre-wrap") && (await pw.eval(text("capA"))) === "3 lines" && (await pw.eval(text("capB"))) === "3 lines",
+      J(boxes.map((x) => [x.id, x.wrap, x.whiteSpace, x.sideways + " px off the side", x.drawn + " drawn lines in a box of " + x.tall])));
+    await compare(pw);
+    const la = LONG_A.split("\n"), lb = LONG_B.split("\n");
+    check("boxes: the comparison reads the lines as they were pasted, however the box draws them",
+      (await pw.eval(text("summary"))) === "1 change: 1 line changed. 2 lines are the same." && same(await pw.eval(READ_TEXTS), [[la[0], lb[0]], [la[1], lb[1]], [la[2], lb[2]]])
+      && same(await pw.eval(READ_MARKS), [[1, ["word7"], ["WORD7"]]]) && (await pw.eval("document.documentElement.scrollWidth <= innerWidth")), await pw.eval(text("summary")));
+
+    // Two old lines gave way to three new ones that have nothing in common with them, and one line was edited.
+    const OLD = ["alpha one", "the quick brown fox jumps over the lazy dog", "pack my box with five dozen liquor jugs", "| stats count by host", "omega end"];
+    const NEW = ["alpha one", "0123456789 9876543210", "zzz yyy xxx www", "ttt sss rrr qqq", "| stats count by host, user", "omega end"];
+    await setText(pw, "textA", OLD.join("\n") + "\n");
+    await setText(pw, "textB", NEW.join("\n") + "\n");
+    await compare(pw);
+    const side = await pw.eval(`(() => { const lh = parseFloat(getComputedStyle(document.body).lineHeight);
+      return [...document.querySelectorAll("#rows tr")].map((tr) => { const td = tr.children;
+        return [[...td[0].querySelectorAll(".word")].map((w) => w.textContent).join(" "), td[1].textContent, td[2].textContent, td[2].className,
+          td[3].textContent, td[4].textContent, td[4].className, tr.getBoundingClientRect().height / lh]; }); })()`);
+    const wantSide = [
+      ["", "1", OLD[0], "txt", "1", NEW[0], "txt", 1],
+      ["removed added", "2", OLD[1], "txt del", "2", NEW[1], "txt ins", 1],
+      ["removed added", "3", OLD[2], "txt del", "3", NEW[2], "txt ins", 1],
+      ["added", "", "", "txt none", "4", NEW[3], "txt ins", 1],
+      ["changed", "4", OLD[3], "txt del", "5", NEW[4], "txt ins", 1],
+      ["", "5", OLD[4], "txt", "6", NEW[5], "txt", 1],
+    ];
+    check("replaced lines: a removed line and an added line that are not versions of each other share a row, each row one line tall, and only the line one side has more of sits beside an empty half",
+      same(side, wantSide) && (await pw.eval(text("summary"))) === "1 change: 1 line changed, 3 lines added, 2 lines removed. 2 lines are the same."
+      && (await pw.eval(`document.querySelectorAll("#rows tr.r-both .mk").length`)) === 0 && (await pw.eval(`document.querySelectorAll("#rows td.txt.none").length`)) === 1,
+      J(side.map((r) => [r[0], r[1], r[4], r[7]])));
+    {
+      const n = await pw.eval("__clip.images.length");
+      await pw.click(`document.getElementById("copyImage")`);
+      await pw.waitFor(`__clip.images.length > ${n}`, 15000, "the picture of the replaced lines");
+      const pS = Buffer.from(await pw.eval("__clip.images[__clip.images.length - 1].b64"), "base64"), dS = decodePng(pS), lpS = await pw.eval("PD.lastPicture");
+      fs.writeFileSync(path.join(SCRATCH, "picture_replaced.png"), pS);
+      // Kind 4 is a row with a removed line on the left and an added line on the right.
+      const tints = { 0: ["white", "white"], 1: ["delTint", "insTint"], 3: ["none", "insTint"], 4: ["delTint", "insTint"] };
+      const S = lpS.scale, c = lpS.cols, bad = [], words = [];
+      for (const r of lpS.rows) {
+        const y = Math.round((r.y + r.h / 2) * S), l = dS.at(Math.round((c.textA + c.textW - 3) * S), y), rr = dS.at(Math.round((c.textB + c.textW - 4) * S), y);
+        if (!tints[r.t] || !same(l, COLOR[tints[r.t][0]]) || !same(rr, COLOR[tints[r.t][1]])) bad.push(`kind ${r.t} at y ${r.y}: left ${l}, right ${rr}`);
+        const box = [Math.round(c.change * S), Math.round(r.y * S), Math.round(c.numA * S), Math.round((r.y + r.h) * S)];
+        words.push([dS.count(...box, hex("#8a1f1f")) > 20, dS.count(...box, hex("#1b5e2f")) > 20]);
+      }
+      check("replaced lines: the picture sets them side by side too, red on the left and green on the right of one row, with both words in the first column",
+        same(lpS.rows.map((r) => r.t), [0, 4, 4, 3, 1, 0]) && lpS.shown === 6 && bad.length === 0
+        && same(words, [[false, false], [true, true], [true, true], [false, true], [false, false], [false, false]]),
+        `${dS.width} by ${dS.height} pixels, rows ${J(lpS.rows.map((r) => r.t))}, red and green words ${J(words)} ${bad.slice(0, 3).join(" | ")}`);
+      const nT = await pw.eval("__clip.texts.length");
+      await pw.click(`document.getElementById("copyPlain")`);
+      await pw.waitFor(`__clip.texts.length > ${nT}`, 5000, "the text copy of the replaced lines");
+      const gotT = await pw.eval("__clip.texts[__clip.texts.length - 1]");
+      check("replaced lines: the text copy still lists the change as one block of old lines and one block of new lines",
+        gotT.includes("\nChange 1 of 1: lines 2 to 4 replaced by lines 2 to 5\nBefore, lines 2 to 4:\n    " + OLD.slice(1, 4).join("\n    ") + "\nAfter, lines 2 to 5:\n    " + NEW.slice(1, 5).join("\n    ")), gotT.slice(0, 120));
+    }
+    check("replaced lines: no console error or warning on that page", logW.console.length === 0 && logW.dialogs.length === 0, J(logW.console.slice(0, 3)));
+    await closePage(b, pw);
+  }
+
   // ================================================================ the setting of the system, light or dark, changes nothing
   {
     const seen = [];
@@ -790,7 +870,7 @@ try {
       && same(look.optionWords, [["exact", "exact", "Compare spaces and tabs exactly"], ["ends", "ignore at start and end", "Ignore spacing at the start and end of lines"], ["all", "ignore all", "Ignore all spacing"]])
       && same(look.key, ["ctrl+enter", "Ctrl+Enter also compares"]), J([look.options, look.optionWords, look.key]));
     check("look: the top of the page is one line, the name with the version and one phrase, and no paragraph of instructions",
-      look.top[0] === "pastediff 2.0" && look.top[1] === "runs in this page only: nothing is sent, nothing is saved" && look.paragraphs === 0, J(look.top));
+      look.top[0] === "pastediff 2.1" && look.top[1] === "runs in this page only: nothing is sent, nothing is saved" && look.paragraphs === 0, J(look.top));
     check("look: the table has no cell borders and no drawn lines between cells", look.borders === 0 && look.lines === 0 && look.cellCount > 50, `${look.cellCount} cells read, ${look.borders} with a border, ${look.lines} with a drawn line`);
     check("look: removed text is tinted with the red of the theme and added text with its green, the exact characters in a darker shade, and the empty side darker than the page",
       !!look.del.bg && !!look.ins.bg && look.del.bg[0] > look.del.bg[1] && look.ins.bg[1] > look.ins.bg[0] && !eq(look.mkd.bg, look.del.bg) && !eq(look.mki.bg, look.ins.bg)

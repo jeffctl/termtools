@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- Paste Diff v2.0, 2026-11-26. One file. It runs offline, sends nothing and stores nothing. -->
+<!-- Paste Diff v2.1, 2026-12-09. One file. It runs offline, sends nothing and stores nothing. -->
 <html lang="en" translate="no" data-webtui-theme="catppuccin-mocha">
 <head>
 <meta charset="utf-8">
@@ -134,7 +134,7 @@ input[type="checkbox"][is-="checkbox"]:focus-visible::before { background-color:
 .pane { display: flex; flex-direction: column; min-width: 0; }
 .pane:focus-within { --box-border-color: var(--accent); }
 .pane.drop { --box-border-color: var(--good); }
-.pane textarea { display: block; flex: 1 1 auto; width: 100%; height: 10lh; min-height: 3lh; padding: 0 1ch; background-color: transparent; white-space: pre; box-shadow: none; }
+.pane textarea { display: block; flex: 1 1 auto; width: 100%; height: 10lh; min-height: 3lh; padding: 0 1ch; background-color: transparent; white-space: pre-wrap; overflow-wrap: anywhere; box-shadow: none; }
 .caption { color: var(--muted); }
 .summary { color: var(--foreground0); padding: 0 1ch; }
 .note { color: var(--muted); padding: 0 1ch; }
@@ -146,7 +146,7 @@ input[type="checkbox"][is-="checkbox"]:focus-visible::before { background-color:
 .fallback { position: relative; margin: 0 1ch 1lh; padding: 0 0 0 2ch; }
 .fallback::before { content: ""; position: absolute; top: 0; left: 0.5ch; width: 2px; height: 100%; translate: -50%; background-color: var(--background2); }
 .fallback img { display: block; max-width: 100%; height: auto; background-color: #ffffff; }
-.fallback textarea { display: block; width: 100%; height: 10lh; white-space: pre; }
+.fallback textarea { display: block; width: 100%; height: 10lh; white-space: pre-wrap; overflow-wrap: anywhere; }
 .legend { display: flex; flex-wrap: wrap; gap: 0 3ch; padding: 0 1ch; color: var(--muted); }
 .legend .item { display: inline-flex; gap: 1ch; white-space: nowrap; }
 .sw { flex: none; width: 2ch; height: 1lh; }
@@ -155,7 +155,7 @@ input[type="checkbox"][is-="checkbox"]:focus-visible::before { background-color:
 .sw-mkd { width: 1ch; background-color: var(--del-mark); }
 .sw-mki { width: 1ch; margin-left: -1ch; background-color: var(--ins-mark); }
 table.diff { width: 100%; table-layout: fixed; border-collapse: collapse; }
-col.c-chg { width: 14ch; }
+col.c-chg { width: 16ch; }
 col.c-num { width: 8ch; }
 table.diff th {
   position: sticky; top: 0; z-index: 1; padding: 0 1ch; text-align: left;
@@ -169,6 +169,7 @@ td.chg .w-changed { color: var(--warn); }
 td.chg .w-removed { color: var(--bad); }
 td.chg .w-added { color: var(--good); }
 td.chg .why { display: block; color: var(--muted); }
+tr.r-both td.chg .word { display: inline; }
 td.num { text-align: right; white-space: nowrap; color: var(--muted); -webkit-user-select: none; user-select: none; }
 td.txt { white-space: pre-wrap; }
 td.del { background-color: var(--del-tint); }
@@ -200,7 +201,7 @@ tr.gap td, tr.more td { background-color: var(--background1); color: var(--muted
         </span>
         <input id="fileA" type="file" hidden>
       </div>
-      <textarea id="textA" wrap="off" spellcheck="false" autocomplete="off" autocapitalize="off" autofocus aria-label="First text" placeholder="Paste the first text here, or drop a file"></textarea>
+      <textarea id="textA" wrap="soft" spellcheck="false" autocomplete="off" autocapitalize="off" autofocus aria-label="First text" placeholder="Paste the first text here, or drop a file"></textarea>
       <div class="cap-line"><span class="caption cap-text" id="capA">Empty</span></div>
     </div>
     <div class="pane" id="paneB" box-="square" shear-="both">
@@ -212,7 +213,7 @@ tr.gap td, tr.more td { background-color: var(--background1); color: var(--muted
         </span>
         <input id="fileB" type="file" hidden>
       </div>
-      <textarea id="textB" wrap="off" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Second text" placeholder="Paste the second text here, or drop a file"></textarea>
+      <textarea id="textB" wrap="soft" spellcheck="false" autocomplete="off" autocapitalize="off" aria-label="Second text" placeholder="Paste the second text here, or drop a file"></textarea>
       <div class="cap-line"><span class="caption cap-text" id="capB">Empty</span></div>
     </div>
   </section>
@@ -258,7 +259,7 @@ tr.gap td, tr.more td { background-color: var(--background1); color: var(--muted
     </div>
     <div id="textBox" class="fallback" hidden>
       <p>The text is selected. Press Ctrl+C to copy it.</p>
-      <textarea id="textOut" readonly wrap="off" spellcheck="false" aria-label="Text of the comparison"></textarea>
+      <textarea id="textOut" readonly wrap="soft" spellcheck="false" aria-label="Text of the comparison"></textarea>
     </div>
     <div id="legend" class="legend"></div>
     <div id="tableWrap" class="table-wrap">
@@ -829,11 +830,13 @@ var PD = (function () {
   'use strict';
 
   // The engine above is byte for byte the one of 1.1. The version of the whole file is set here.
-  PD.version = '2.0';
+  PD.version = '2.1';
 
   var MAX_FILE = 25 * 1024 * 1024;
   var MAX_SCREEN_ROWS = 4000;
   var WORDS = ['same', 'changed', 'removed', 'added'];
+  // A drawn row of this kind holds a removed line on the left and an added line on the right.
+  var BOTH = 4;
   // Each entry: the kind, the words drawn in the picture, the short words shown on the page.
   var LEGEND = [
     ['del', 'Red, left side: text that was taken out or replaced', 'red, left: taken out or replaced'],
@@ -942,6 +945,25 @@ var PD = (function () {
   }
   function currentItems() { return PD.layout(cur.model, contextValue(), $('optAll').checked); }
 
+  // The rows as they are drawn, in the table and in the picture: a row of the comparison, or a negative number for
+  // unchanged lines left out. Removed and added lines that have no partner are set side by side, in their order,
+  // so text that was replaced leaves no empty half row beside every line. Only what one side has more of stands alone.
+  function viewRows() {
+    var rows = cur.model.rows, items = currentItems(), n = items.length, out = [], i = 0, j, k, p;
+    function is(x, t) { return x < n && items[x] >= 0 && rows[items[x]].t === t; }
+    while (i < n) {
+      if (!is(i, PD.REMOVED)) { out.push(items[i] < 0 ? items[i] : rows[items[i]]); i++; continue; }
+      j = i; while (is(j, PD.REMOVED)) j++;
+      k = j; while (is(k, PD.ADDED)) k++;
+      for (p = 0; i + p < j || j + p < k; p++) {
+        if (i + p < j && j + p < k) out.push({ t: BOTH, a: rows[items[i + p]].a, b: rows[items[j + p]].b });
+        else out.push(rows[items[i + p < j ? i + p : j + p]]);
+      }
+      i = k;
+    }
+    return out;
+  }
+
   function compareNow() {
     var ta = sideText(sides.a), tb = sideText(sides.b);
     clearTimeout(sides.a.timer); clearTimeout(sides.b.timer);
@@ -1008,8 +1030,12 @@ var PD = (function () {
   }
 
   function rowEl(row) {
-    var tr = el('tr', 'r-' + WORDS[row.t]), chg = el('td', 'chg'), why, k, i, idx, tint, num, txt, segs, sg;
-    if (row.t !== PD.SAME) {
+    var both = row.t === BOTH, tr = el('tr', both ? 'r-both' : 'r-' + WORDS[row.t]), chg = el('td', 'chg'), why, k, i, idx, tint, num, txt, segs, sg;
+    if (both) {
+      chg.appendChild(el('span', 'word w-removed', WORDS[PD.REMOVED]));
+      chg.appendChild(document.createTextNode(' '));
+      chg.appendChild(el('span', 'word w-added', WORDS[PD.ADDED]));
+    } else if (row.t !== PD.SAME) {
       chg.appendChild(el('span', 'word w-' + WORDS[row.t], WORDS[row.t]));
       why = whyOf(row);
       if (why) chg.appendChild(el('span', 'why', why));
@@ -1041,15 +1067,16 @@ var PD = (function () {
   }
 
   function renderTable() {
-    var model = cur.model, items = currentItems(), body = $('rows'), frag = document.createDocumentFragment(), i, n;
+    var model = cur.model, items, body = $('rows'), frag = document.createDocumentFragment(), i, n;
     clear(body);
     $('optContext').disabled = $('optAll').checked;
     if (model.blocks.length === 0 && !$('optAll').checked) { $('tableWrap').hidden = true; $('legend').hidden = true; return; }
     $('tableWrap').hidden = false; $('legend').hidden = false;
+    items = viewRows();
     n = items.length > MAX_SCREEN_ROWS ? MAX_SCREEN_ROWS : items.length;
     for (i = 0; i < n; i++) {
-      if (items[i] < 0) frag.appendChild(wideRow('gap', PD.count(-items[i], 'unchanged line', 'unchanged lines') + ' not shown'));
-      else frag.appendChild(rowEl(model.rows[items[i]]));
+      if (typeof items[i] === 'number') frag.appendChild(wideRow('gap', PD.count(-items[i], 'unchanged line', 'unchanged lines') + ' not shown'));
+      else frag.appendChild(rowEl(items[i]));
     }
     if (items.length > n) frag.appendChild(wideRow('more', 'The first ' + PD.fmt(n) + ' rows are shown here, out of ' + PD.fmt(items.length) + '. The text copies hold every change.'));
     body.appendChild(frag);
@@ -1084,7 +1111,7 @@ var PD = (function () {
 
   function buildPicture() {
     var P = PIC, C = P.c, model = cur.model, nm = names(), desc = PD.describe(model, nm[0], nm[1]);
-    var showRows = !(model.blocks.length === 0 && !$('optAll').checked), items = showRows ? currentItems() : [];
+    var showRows = !(model.blocks.length === 0 && !$('optAll').checked), items = showRows ? viewRows() : [];
     var F = {
       mono: '13px ' + P.mono, num: '12px ' + P.mono, ui: '13px ' + P.ui, small: '12px ' + P.ui,
       tiny: '11px ' + P.ui, bold: '600 12px ' + P.ui, title: '600 16px ' + P.ui
@@ -1098,22 +1125,29 @@ var PD = (function () {
       return w;
     }
 
-    var longest = 0, shown = 0, row;
+    var longest = 0, shown = 0, both = false, colChange = P.colChange, row;
     function tooLong() {
       return new Error('No picture was made: ' + PD.count(shown, 'row is', 'rows are') + ' more than one image can hold. Show fewer unchanged lines around each change, or use one of the text copies.');
     }
-    for (i = 0; i < items.length; i++) if (items[i] >= 0) shown++;
+    for (i = 0; i < items.length; i++) if (typeof items[i] !== 'number') shown++;
     // Every row is at least one line high, so a result this long is turned away before any drawing work.
     if (items.length * P.gapH > P.maxHeight) throw tooLong();
     for (i = 0; i < items.length; i++) {
-      if (items[i] < 0) continue;
-      row = model.rows[items[i]];
+      if (typeof items[i] === 'number') continue;
+      row = items[i];
+      if (row.t === BOTH) both = true;
       if (row.a >= 0 && model.a.lines[row.a].length > longest) longest = model.a.lines[row.a].length;
       if (row.b >= 0 && model.b.lines[row.b].length > longest) longest = model.b.lines[row.b].length;
     }
+    // A row with a removed and an added line carries both words. The first column grows when they do not fit on one line.
+    if (both) {
+      mc.font = F.bold;
+      i = Math.ceil(mc.measureText(WORDS[PD.REMOVED] + ' ' + WORDS[PD.ADDED]).width) + 2 * P.padX;
+      if (i > colChange) colChange = i;
+    }
     var chars = longest + 1 < P.minChars ? P.minChars : longest + 1 > P.maxChars ? P.maxChars : longest + 1;
     var textW = Math.ceil(chars * cw) + 2 * P.padX, innerW = textW - 2 * P.padX;
-    var W = 2 * P.pad + P.colChange + 2 * (P.colNum + textW), bodyW = W - 2 * P.pad;
+    var W = 2 * P.pad + colChange + 2 * (P.colNum + textW), bodyW = W - 2 * P.pad;
 
     // Cut one side of a row into drawn lines that fit the column.
     function wrapSide(segs) {
@@ -1159,12 +1193,12 @@ var PD = (function () {
     var lay = [], bodyH = 0, it, L, R, why, whyLines, h;
     for (i = 0; i < items.length; i++) {
       it = items[i];
-      if (it < 0) { lay.push({ gap: -it, h: P.gapH }); bodyH += P.gapH; continue; }
-      row = model.rows[it];
+      if (typeof it === 'number') { lay.push({ gap: -it, h: P.gapH }); bodyH += P.gapH; continue; }
+      row = it;
       L = row.a >= 0 ? wrapSide(segsOf(row, 'a')) : [];
       R = row.b >= 0 ? wrapSide(segsOf(row, 'b')) : [];
       why = whyOf(row); whyLines = [];
-      if (why) { mc.font = F.tiny; whyLines = wrapWords(mc, why, P.colChange - 2 * P.padX); }
+      if (why) { mc.font = F.tiny; whyLines = wrapWords(mc, why, colChange - 2 * P.padX); }
       h = Math.max(1, L.length, R.length, (row.t === PD.SAME ? 0 : 1) + whyLines.length) * P.lineH + 2 * P.padY;
       lay.push({ row: row, L: L, R: R, why: whyLines, h: h });
       bodyH += h;
@@ -1227,7 +1261,7 @@ var PD = (function () {
       }
       y += (legend.length ? legend[legend.length - 1].line + 1 : 1) * 22 + 8;
 
-      var xNumA = x0 + P.colChange, xTextA = xNumA + P.colNum, xNumB = xTextA + textW, xTextB = xNumB + P.colNum, xEnd = xTextB + textW;
+      var xNumA = x0 + colChange, xTextA = xNumA + P.colNum, xNumB = xTextA + textW, xTextB = xNumB + P.colNum, xEnd = xTextB + textW;
       var top = y, word, tint, runs, rx, by, k, side;
       out.cols = { change: x0, numA: xNumA, textA: xTextA, numB: xNumB, textB: xTextB, end: xEnd, textW: textW };
       g.fillStyle = C.head; g.fillRect(x0, y, bodyW, P.headH);
@@ -1275,7 +1309,11 @@ var PD = (function () {
               }
             }
           }
-          if (row.t !== PD.SAME) {
+          if (row.t === BOTH) {
+            g.font = F.bold;
+            g.fillStyle = C.delWord; g.fillText(WORDS[PD.REMOVED], x0 + P.padX, y + P.padY + 13);
+            g.fillStyle = C.insWord; g.fillText(WORDS[PD.ADDED], x0 + P.padX + g.measureText(WORDS[PD.REMOVED] + ' ').width, y + P.padY + 13);
+          } else if (row.t !== PD.SAME) {
             g.font = F.bold;
             g.fillStyle = row.t === PD.REMOVED ? C.delWord : row.t === PD.ADDED ? C.insWord : C.text;
             g.fillText(WORDS[row.t], x0 + P.padX, y + P.padY + 13);

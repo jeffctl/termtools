@@ -18,6 +18,8 @@ It was written for places with no version control, where a change still has to b
 What it does:
 
 - Takes text pasted into the two boxes, a file opened from disk, or a file dropped on a box
+- Wraps a long line inside its box on the screen only. The text is compared as it was pasted, with no line break added
+- Sets lines that were replaced side by side: a removed line and the added line beside it share one row, marked removed and added, so the table has no empty half rows where text was rewritten
 - Reads a file as UTF-8, as UTF-16 when it starts with a byte order mark, and as Windows-1252 when its bytes are not UTF-8
 - Turns away a file over 25 MB or one with NUL bytes, and says why
 - Names a difference in line endings or in the byte order mark in a note, and never counts it as a changed line
