@@ -10,7 +10,7 @@ A CSS library that gives a page the look of a terminal program. https://github.c
 - Package @webtui/theme-catppuccin 0.0.5, file dist/index.css, md5 8f6f2f68b9ed6bba8307ce5779d443ee
 - Both sit in the file as published on npm, one after the other, with one change: each character outside ASCII is written as a CSS escape
 - md5 of the two lines as they sit in the file: 6a945fdaecb34d54ba9be92ca415b7d6
-- The static check in the tests folder compares the block in pastediff.html with that md5
+- The static checks in the tests folder compare the block in pastediff.html and in edgehash.html with that md5
 - License: MIT
 
 ```text

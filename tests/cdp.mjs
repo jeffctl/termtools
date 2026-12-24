@@ -34,12 +34,13 @@ function freePort() {
   });
 }
 
-export async function launch(profileDir, size = "1500,1100") {
+// extra: more switches for the test browser, such as one that keeps every outside host from being found.
+export async function launch(profileDir, size = "1500,1100", extra = []) {
   const bin = findBrowser();
   const port = await freePort();
   fs.mkdirSync(profileDir, { recursive: true });
   const proc = spawn(bin, [`--remote-debugging-port=${port}`, `--user-data-dir=${profileDir}`,
-    `--window-size=${size}`, "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "--use-mock-keychain", "about:blank"], { stdio: "ignore" });
+    `--window-size=${size}`, "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "--use-mock-keychain", ...extra, "about:blank"], { stdio: "ignore" });
   let ver = null;
   for (let i = 0; i < 100 && !ver; i++) {
     try { ver = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json(); } catch { await sleep(100); }

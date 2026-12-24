@@ -1,6 +1,6 @@
 # termtools
 
-Small tools for the browser that look like terminal programs. Each tool is one HTML file: download it, open it from disk, and it runs with no install, no server and no network.
+Small tools for the browser that look like terminal programs. Each tool is one HTML file: download it, open it from disk, and it runs with no install and no server. No tool makes a request of its own.
 
 ![Paste Diff comparing two versions of a search](docs/pastediff.png)
 
@@ -34,9 +34,32 @@ What it does not do:
 - It keeps nothing. No cookie, no browser storage, and a reload empties the page
 - It never turns pasted text into markup. Pasted HTML or script is shown as text
 
+## Edge Hash
+
+`edgehash.html` looks up the hash Microsoft publishes for an Edge installer or updater file. An endpoint alert gives the file name and a SHA256 in hex. The Microsoft Edge update service lists each file of a version with its size and its SHA256, and it writes that hash in Base64. The tool builds the address of the list and turns the answer into hashes that can be held against the alert.
+
+What it does:
+
+- Reads the file name out of what is pasted from the alert (the name alone, a path, a process line or a whole event) and sets the name of the product and the version from it. Both can also be set by hand
+- Shows the address of the file list, copies it, and opens it in a new tab
+- Takes the answer pasted back from that tab and lists each file with its size and its SHA256 as 64 lowercase hex characters, with a copy button beside each
+- Marks the row of the file the alert named
+- Decodes one Sha256 value pasted alone
+- Reads a copy that is not whole JSON, such as one with line numbers in it, by its labels, and says that it did
+- Says when a value is not Base64 or is not 32 bytes long
+
+What it does not do:
+
+- It does not ask the service itself. The service sends no Access-Control-Allow-Origin header, so a browser hands a page nothing of its answer. That is why the answer is pasted back
+- It sends nothing. The Content-Security-Policy tag in the file names no host, and the only address the tool can build is a file list at msedge.api.cdp.microsoft.com
+- It keeps nothing, and it never turns pasted text into markup
+
 ## Use
 
-Download `pastediff.html`, open it in Edge or Chrome, paste the two texts and press compare. It is written for those two browsers and was tested in headless Chrome.
+Download the file of a tool and open it in Edge or Chrome. Both tools are written for those two browsers and were tested in headless Chrome.
+
+- Paste Diff: paste the two texts and press compare
+- Edge Hash: paste the file name from the alert and press open. In the tab that opens, press Ctrl+A and Ctrl+C, close it, and press Ctrl+V in the answer box
 
 ## The look
 
@@ -60,6 +83,10 @@ node tests/clipboard_roundtrip.mjs
 node tests/file_drop.mjs
 node tests/static_check.mjs
 node tests/broken_copies.mjs "$(mktemp -d)"
+node tests/edgehash_engine.mjs
+node tests/edgehash_browser.mjs
+node tests/edgehash_static.mjs
+node tests/edgehash_broken.mjs "$(mktemp -d)"
 ```
 
 - engine_test runs the diff engine alone, against cases written by hand, against git on generated pairs, and on generated text with comments put in and taken out again
@@ -69,6 +96,9 @@ node tests/broken_copies.mjs "$(mktemp -d)"
 - file_drop drops two files on the boxes
 - static_check reads the file as text: plain ASCII, no outside address, no call that stores or sends, and the WebTUI block untouched
 - broken_copies breaks copies of the page in known ways and checks that each one fails its test
+- edgehash_engine runs the part of Edge Hash that reads and decodes, alone: file names, addresses, Base64 against node on 25,000 values, and answers of the service kept in edgehash_fixture as it gave them
+- edgehash_browser uses Edge Hash in a real browser, started so that it can find no outside host
+- edgehash_static and edgehash_broken are for Edge Hash what static_check and broken_copies are for Paste Diff
 
 ## Credits
 
