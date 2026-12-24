@@ -14,8 +14,10 @@ const HTML = path.join(HERE, "..", "edgehash.html");
 const bytes = fs.readFileSync(HTML);
 const md5 = crypto.createHash("md5").update(bytes).digest("hex");
 const src = bytes.toString("utf8");
-const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
-const BASE = "https://msedge.api.cdp.microsoft.com/api/v2/contents/Browser/namespaces/Default/names/";
+const ORIGIN = "https://msedge.api.cdp.microsoft.com";
+const CSP = `default-src 'none'; connect-src ${ORIGIN}; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'`;
+// The text of the bookmark as the script builds it. It holds the words fetch and document.write, which the page itself must not use.
+const MARK = `"javascript:void fetch('" + page + "').then(function(answer){return answer.text()}).then(function(page){document.open(),document.write(page),document.close()})"`;
 
 let failed = 0;
 function check(name, ok, detail = "") {
@@ -64,7 +66,7 @@ const readAttrs = attrs.filter((a) => a.value !== CSP);
 // ---- 1. the heading of the file
 const lines = src.split("\n");
 const head = lines[1].match(/^<!-- Edge Hash v(\d+\.\d+), (\d{4}-\d{2}-\d{2})\. .* -->$/);
-const ver = js.match(/EH\.version = '([0-9.]+)'/), engineVer = js.match(/\n    version: '([0-9.]+)', BASE: BASE,/);
+const ver = js.match(/EH\.version = '([0-9.]+)'/), engineVer = js.match(/\n    version: '([0-9.]+)', ORIGIN: ORIGIN,/);
 check("heading: line 1 is the doctype and line 2 carries the version and the date", lines[0] === "<!DOCTYPE html>" && !!head, lines[1]);
 check("heading: the version in the script, in both places, is the version in the heading", !!head && !!ver && !!engineVer && head[1] === ver[1] && head[1] === engineVer[1], head && ver ? `v${head[1]}, ${head[2]}` : "");
 
@@ -108,27 +110,33 @@ check("semicolons: the one attribute left out of that check is the policy tag, w
 // ---- 4. the policy and outside hosts
 const metaAt = src.indexOf('<meta http-equiv="Content-Security-Policy"');
 check("policy: the tag holds the rules asked for and sits ahead of the style and the script", src.includes(`<meta http-equiv="Content-Security-Policy" content="${CSP}">`) && metaAt > 0 && metaAt < src.indexOf("<style>") && metaAt < src.indexOf("<script>"));
-check("policy: the rules name no host, so the page itself can ask no outside address for anything", !/https?:|\*|connect-src|frame-src|img-src/.test(CSP));
+check("policy: the one host the rules name is the service, and only as a place the page may ask", (CSP.match(/https?:[^\s;']*/g) || []).length === 1 && CSP.includes(`connect-src ${ORIGIN};`) && !/\*|frame-src|img-src|data:|blob:/.test(CSP));
 check("policy: the page asks the browser to send no referrer", src.includes('<meta name="referrer" content="no-referrer">'));
-const urlRe = /\b(?:https?|wss?|ftp|file):\/\/[^\s'"<>)]*|[^:/\s]\/\/[A-Za-z0-9]|\bwww\./g;
+const urlRe = /\b(?:https?|wss?|ftp|file):\/\/[^\s'"<>);]*|[^:/\s]\/\/[A-Za-z0-9]|\bwww\./g;
 const urls = src.match(urlRe) || [];
-check("outside hosts: one address in the whole file, the file lists of the Microsoft Edge update service", urls.length === 1 && urls[0] === BASE && js.includes(`var BASE = '${BASE}';`), JSON.stringify(urls.slice(0, 5)));
+check("outside hosts: one host in the whole file, the Microsoft Edge update service, once in the policy and once in the script",
+  urls.length === 2 && urls.every((u) => u === ORIGIN) && js.includes(`var ORIGIN = '${ORIGIN}';`) && js.includes("var BASE = ORIGIN + '/api/v2/contents/Browser/namespaces/Default/names/';"), JSON.stringify(urls.slice(0, 5)));
 const tags = (noComments.match(/<(script|link|img|iframe|object|embed|form|a|base|video|audio|source)\b[^>]*>/gi) || []);
 check("outside hosts: the markup loads nothing and links to nothing. One script tag with no src", tags.length === 1 && tags[0] === "<script>", JSON.stringify(tags));
 
 // ---- 5. nothing stored, nothing sent by the page, no text turned into markup
-const codeOnly = js.replace(/\/\/[^\n]*/g, "");
+const withMark = js.replace(/\/\/[^\n]*/g, "");
+check("the bookmark: its text is made in one place, as one expression with no statement in it", withMark.split(MARK).length === 2 && !MARK.includes(";"));
+const codeOnly = withMark.replace(MARK, '""');
 for (const [name, words] of [
   ["storage", ["localStorage", "sessionStorage", "indexedDB", "cookie", "openDatabase", "caches", "showSaveFilePicker"]],
-  ["sending", ["fetch(", "XMLHttpRequest", "WebSocket", "sendBeacon", "EventSource", "importScripts", "serviceWorker", "Worker(", "RTCPeerConnection", "postMessage", "window.open", "location.href", "location.assign", "new Image", ".src ="]],
+  ["sending", ["XMLHttpRequest", "WebSocket", "sendBeacon", "EventSource", "importScripts", "serviceWorker", "Worker(", "RTCPeerConnection", "postMessage", "window.open", "location.href", "location.assign", "new Image", ".src ="]],
   ["markup from text", ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "DOMParser", "createContextualFragment", "srcdoc", "eval(", "new Function", "setAttribute("]],
 ]) {
   const hit = words.filter((w) => codeOnly.includes(w));
   check(`calls: none for ${name}`, hit.length === 0, hit.length ? hit.join(", ") : words.length + " names looked for");
 }
+check("asking: the page asks in one place, only when it is live on the origin of the service, with no cookie and no copy kept",
+  (codeOnly.match(/fetch\(/g) || []).length === 1 && codeOnly.includes("fetch(a.url, { credentials: 'omit', cache: 'no-store' })") && codeOnly.includes("var LIVE = location.origin === EH.ORIGIN;")
+  && codeOnly.includes("function go() { if (LIVE) getNow(); else openNow(); }") && codeOnly.includes("if (LIVE && startLive()) { findNow(); getNow(); }") && (codeOnly.match(/getNow\(\)/g) || []).length === 3);
 const links = codeOnly.match(/createElement\('a'\)/g) || [];
 check("the one link: made in one place, opened in a tab of its own, with no way back to this page and no referrer",
-  links.length === 1 && codeOnly.includes("link.target = '_blank';") && codeOnly.includes("link.rel = 'noopener noreferrer';") && (codeOnly.match(/\.href = /g) || []).length === 1 && codeOnly.includes("link.href = a.url;"));
+  links.length === 1 && codeOnly.includes("link.target = '_blank';") && codeOnly.includes("link.rel = 'noopener noreferrer';") && (codeOnly.match(/\.href = /g) || []).length === 1 && codeOnly.includes("link.href = a.url + (named && EH.address(named.name, named.version).url === a.url ? '#' + named.file : '');"));
 const timers = [...codeOnly.matchAll(/set(?:Timeout|Interval)\(([^,]{0,20})/g)].map((m) => m[1]);
 check("calls: every timer, if there is one, runs a function, never a string", timers.every((t) => t.startsWith("function")), JSON.stringify(timers));
 check("script: it parses", (() => { try { new Function(js); return true; } catch (e) { return false; } })());

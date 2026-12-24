@@ -33,7 +33,7 @@ const BASE = "https://msedge.api.cdp.microsoft.com/api/v2/contents/Browser/names
 const URL_X64 = BASE + "msedge-stable-win-x64/versions/159.0.4402.78/files";
 const URL_UPDATE = BASE + "msedgeupdate-stable-win-x86/versions/1.3.331.7/files";
 
-// ---- 1. the name and the version from the text of an alert
+// ---- 1. the name and the version from a text with a file name in it
 {
   const cases = [
     ["a bare file name", "MicrosoftEdge_X64_159.0.4402.78.exe", { file: "MicrosoftEdge_X64_159.0.4402.78.exe", name: "msedge-stable-win-x64", version: "159.0.4402.78", second: "", known: true }],
@@ -44,18 +44,18 @@ const URL_UPDATE = BASE + "msedgeupdate-stable-win-x86/versions/1.3.331.7/files"
     ["the ARM64 name", "MicrosoftEdge_ARM64_159.0.4402.78.exe", { file: "MicrosoftEdge_ARM64_159.0.4402.78.exe", name: "msedge-stable-win-arm64", version: "159.0.4402.78", second: "", known: true }],
     ["an updater name the service was not seen to answer", "MicrosoftEdgeUpdateSetup_X64_1.3.331.7.exe", { file: "MicrosoftEdgeUpdateSetup_X64_1.3.331.7.exe", name: "msedgeupdate-stable-win-x64", version: "1.3.331.7", second: "", known: false }],
   ];
-  for (const [name, text, want] of cases) check("alert: " + name, same(EH.readAlert(text), want), J(EH.readAlert(text)));
+  for (const [name, text, want] of cases) check("file name: " + name, same(EH.findFile(text), want), J(EH.findFile(text)));
   const none = ["", "   ", "msedge.exe", "MicrosoftEdgeUpdate.exe", "MicrosoftEdge_X64_159.0.4402.exe", "MicrosoftEdge_X64_159.0.4402.78.msi", "MicrosoftEdge_MIPS_159.0.4402.78.exe", "Edge_X64_159.0.4402.78.exe"];
-  check("alert: text with no Edge file name gives nothing", none.every((t) => EH.readAlert(t) === null), J(none.filter((t) => EH.readAlert(t) !== null)));
+  check("file name: text with none in it gives nothing", none.every((t) => EH.findFile(t) === null), J(none.filter((t) => EH.findFile(t) !== null)));
 }
 
 // ---- 2. the address
 {
   check("address: the one for Edge 159.0.4402.78 on x64", same(EH.address("msedge-stable-win-x64", "159.0.4402.78"), { url: URL_X64 }), J(EH.address("msedge-stable-win-x64", "159.0.4402.78")));
   check("address: the one for the updater 1.3.331.7", same(EH.address("msedgeupdate-stable-win-x86", "1.3.331.7"), { url: URL_UPDATE }));
-  check("address: the page holds the same base as this test", EH.BASE === BASE, EH.BASE);
-  const a = EH.readAlert(PROCESS_LINE);
-  check("address: an alert text leads to the address of its file list", EH.address(a.name, a.version).url === URL_X64);
+  check("address: the page holds the same base and the same origin as this test", EH.BASE === BASE && EH.ORIGIN === "https://msedge.api.cdp.microsoft.com" && BASE.startsWith(EH.ORIGIN + "/"), EH.BASE);
+  const a = EH.findFile(PROCESS_LINE);
+  check("address: a process line leads to the address of its file list", EH.address(a.name, a.version).url === URL_X64);
   const badNames = ["", " ", "a/b", "a b", "../x", "-x", ".x", "a%2fb", "a?b", "a#b", "a\\b", "a\nb", "msedge-stable-win-x64/versions/1.2.3.4/files?x", "x".repeat(81)];
   check("address: a name with anything but letters, digits, dots and hyphens gives no address", badNames.every((n) => same(EH.address(n, "1.2.3.4"), { error: "name" })), J(badNames.filter((n) => !same(EH.address(n, "1.2.3.4"), { error: "name" }))));
   const badVersions = ["", "latest", "159", "159.0.4402", "159.0.4402.78.1", "1.2.3.x", " 1.2.3.4", "1.2.3.4 ", "1..3.4", "1.2.3.4/files", "123456.1.1.1", "1.2.3.-4"];
@@ -162,6 +162,24 @@ const want = (raw) => JSON.parse(raw).map((e) => ({ file: e.FileId, size: e.Size
   const escapedByLabel = EH.readAnswer('1 [{"FileId":"a\\u002Bb.exe","SizeInBytes":12,"Hashes":{"Sha256":"' + KNOWN[0].b64.replace(/\+/g, "\\u002B").replace(/\//g, "\\/") + '"}}]');
   check("answer: a plus sign or a slash written as a JSON escape decodes the same, as JSON and by labels",
     escaped.files[0].hex === KNOWN[0].hex && escaped.files[0].file === "a+b.exe" && escapedByLabel.how === "labels" && escapedByLabel.files[0].hex === KNOWN[0].hex && escapedByLabel.files[0].file === "a+b.exe" && escapedByLabel.files[0].size === 12);
+}
+
+// ---- 5. the path of a tab, the bookmark and the indented answer
+{
+  const lead = "/api/v2/contents/Browser/namespaces/Default/names/";
+  check("path: the path of a file list gives its name and its version", same(EH.fromPath(lead + "msedge-stable-win-x64/versions/159.0.4402.78/files"), { name: "msedge-stable-win-x64", version: "159.0.4402.78" }), J(EH.fromPath(lead + "msedge-stable-win-x64/versions/159.0.4402.78/files")));
+  const noPath = ["", "/", lead, lead + "msedge-stable-win-x64", lead + "msedge-stable-win-x64/versions/159.0.4402.78", lead + "msedge-stable-win-x64/versions/latest/files",
+    lead + "a b/versions/1.2.3.4/files", lead + "x/versions/1.2.3.4/files/more", "/other" + lead + "x/versions/1.2.3.4/files", lead.toLowerCase() + "x/versions/1.2.3.4/files", lead + "x/versions/1.2.3.4/files?y"];
+  check("path: any other path gives nothing", noPath.every((p) => EH.fromPath(p) === null), J(noPath.filter((p) => EH.fromPath(p) !== null)));
+  check("path: every address the page builds reads back to the same name and version", EH.NAMES.every((n) => same(EH.fromPath(EH.address(n, "10.20.30.40").url.slice(EH.ORIGIN.length)), { name: n, version: "10.20.30.40" })));
+  const mark = EH.bookmark("https://pages.test/termtools/edgehash.html");
+  check("bookmark: the text for the address of a page", mark === "javascript:void fetch('https://pages.test/termtools/edgehash.html').then(function(answer){return answer.text()}).then(function(page){document.open(),document.write(page),document.close()})", mark);
+  check("bookmark: it is one expression that parses, with no semicolon in it", (() => { try { new Function("return " + mark.slice("javascript:".length)); return !mark.includes(";"); } catch { return false; } })());
+  const noMark = ["", "file:///C:/tools/edgehash.html", "http://pages.test/edgehash.html", "https://pages.test/a'b.html", "https://pages.test/x.html?a=1", "https://pages.test/x.html#y", "https://pages.test/x y.html", "https://pages.test/x.html');alert(1)//", "javascript:alert(1)", "https://pages.test"];
+  check("bookmark: an address that is not the plain https address of a page gives no bookmark", noMark.every((p) => EH.bookmark(p) === ""), J(noMark.filter((p) => EH.bookmark(p) !== "")));
+  const x64 = ANSWERS["msedge-stable-win-x64 159.0.4402.78"];
+  check("pretty: JSON comes back indented and holds the same data", EH.pretty(x64) === JSON.stringify(JSON.parse(x64), null, 2) && same(JSON.parse(EH.pretty(x64)), JSON.parse(x64)) && EH.pretty(x64).split("\n").length > 50, String(EH.pretty(x64).split("\n").length));
+  check("pretty: text that is not JSON comes back as it is", EH.pretty("not json {") === "not json {" && EH.pretty(KNOWN[0].b64) === KNOWN[0].b64 && EH.pretty("\uFEFF[1]") === "[\n  1\n]");
 }
 
 console.log(`\n${passed} passed, ${failed} failed. Ran on ${HTML}, md5 ${md5}, node ${process.version}.`);

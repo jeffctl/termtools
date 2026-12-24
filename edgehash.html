@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<!-- Edge Hash v1.0, 2026-12-24. One file. It builds the address of a file list at the Microsoft Edge update service and decodes the answer you paste back. It sends nothing itself and stores nothing. -->
+<!-- Edge Hash v1.1, 2026-12-24. One file. It builds the address of a file list at the Microsoft Edge update service and decodes the hashes in the answer. Opened as a page it asks nothing itself, and the answer is pasted in. Loaded by its bookmark into a tab of the service, it asks the service itself. It stores nothing. -->
 <html lang="en" translate="no" data-webtui-theme="catppuccin-mocha">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src https://msedge.api.cdp.microsoft.com; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
@@ -121,57 +121,62 @@ input[type="checkbox"][is-="checkbox"]:focus-visible::before { background-color:
 .notice::before { content: "! "; }
 /* SHELL-END */
 
-/* Edge Hash: the two boxes, the address line and the table of files. */
+/* Edge Hash: the boxes, the address line, the table of files and the raw answer. One empty line stands between the parts. */
 :root { --named-tint: #343e40; }
 @supports (color: color-mix(in srgb, red 50%, blue)) {
   :root { --named-tint: color-mix(in srgb, var(--good) 16%, var(--background0)); }
 }
+body.live .paste-only, body:not(.live) .live-only { display: none !important; }
+.topline { margin-bottom: 1lh; }
 .pane { display: flex; flex-direction: column; min-width: 0; }
 .pane:focus-within { --box-border-color: var(--accent); }
-.pane textarea { display: block; width: 100%; min-height: 2lh; padding: 0 1ch; background-color: transparent; white-space: pre-wrap; overflow-wrap: anywhere; box-shadow: none; }
-#alertText { height: 3lh; }
-#answerText { height: 8lh; }
+.pane textarea { display: block; width: 100%; height: 3lh; min-height: 2lh; padding: 0 1ch; background-color: transparent; white-space: pre-wrap; overflow-wrap: anywhere; box-shadow: none; }
 .caption { color: var(--muted); }
+.cmdline, .address, .mark, #paneAnswer, #message, #result { margin-top: 1lh; }
 .cmdline input[type="text"] { width: 18ch; min-width: 0; }
 .cmdline #optOther { width: 32ch; }
-.address, .status { min-height: 1lh; padding: 0 2ch; color: var(--foreground0); }
-.address .label, .address .hint { color: var(--muted); }
-.result .status { padding: 0 1ch; }
-.summary { color: var(--foreground0); padding: 0 1ch; }
-.note { color: var(--muted); padding: 0 1ch; }
+.address, .status, .mark { min-height: 1lh; padding: 0 2ch; color: var(--foreground0); }
+.address .label, .address .hint, .mark .how { color: var(--muted); }
+.result .status, .note, .outputs { padding: 0 1ch; }
+.note { color: var(--muted); }
 .note.warn { color: var(--warn); }
+.notes, .table-wrap, .outputs { margin-top: 1lh; }
+.notes:empty { display: none; }
+.outputs { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 2ch; }
 table.files { width: 100%; border-collapse: collapse; }
 table.files th { padding: 0 1ch; text-align: left; white-space: nowrap; background-color: var(--background1); color: var(--foreground1); }
 table.files th.num { text-align: right; }
-table.files td { padding: 0 1ch; vertical-align: top; }
+table.files td { padding: 0.25lh 1ch; vertical-align: top; }
 td.num { text-align: right; white-space: nowrap; color: var(--foreground1); }
 td.hex button { margin-left: 1ch; }
 td.hex.bad { color: var(--warn); }
 td.file .why { display: block; color: var(--good); font-weight: var(--font-weight-bold); }
 tr.named td { background-color: var(--named-tint); }
+.raw { margin: 1lh 1ch 0; padding: 0 1ch; max-height: 30lh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; background-color: var(--background1); color: var(--foreground1); }
+.gap { height: 1lh; }
 </style>
 </head>
 <body>
 <div class="app">
   <header class="topline">
     <h1>edgehash <span class="ver" id="ver"></span></h1>
-    <p class="about">sends nothing itself and saves nothing: you open the address, it decodes what you paste back</p>
+    <p class="about" id="about">asks nothing itself and saves nothing: open the address, then press the bookmark there or paste the answer here</p>
   </header>
 
-  <section class="pane" id="paneAlert" box-="square" shear-="both" aria-label="Text from the alert">
+  <section class="pane" id="paneFile" box-="square" shear-="both" aria-label="Text with the file name in it">
     <div class="cap">
-      <h2 class="cap-text">from the alert</h2>
+      <h2 class="cap-text">file name</h2>
       <span class="cap-group">
-        <button type="button" id="clearAlert" class="tb" size-="small" variant-="background0" title="Empty this box">clear</button>
+        <button type="button" id="clearFile" class="tb" size-="small" variant-="background0" title="Empty this box">clear</button>
       </span>
     </div>
-    <textarea id="alertText" wrap="soft" spellcheck="false" autocomplete="off" autocapitalize="off" autofocus aria-label="Text from the alert" placeholder="Paste the file name, the path or the whole process line. The name and the version below are set from it."></textarea>
-    <div class="cap-line"><span class="caption cap-text" id="capAlert">Empty</span></div>
+    <textarea id="fileText" wrap="soft" spellcheck="false" autocomplete="off" autocapitalize="off" autofocus aria-label="Text with the file name in it" placeholder="Paste a file name, a path, a command line or any text with the file name in it. The name and the version below are set from it."></textarea>
+    <div class="cap-line"><span class="caption cap-text" id="capFile">Empty</span></div>
   </section>
 
   <section class="controls cmdline" aria-label="The address and its parts">
     <button type="button" id="open" class="primary" size-="small" variant-="blue" title="Open the address in a new tab">open</button>
-    <span class="key" title="Ctrl+Enter also opens the address">ctrl+enter</span>
+    <span class="key" title="Ctrl+Enter does the same">ctrl+enter</span>
     <label class="opt" title="The name of the product at the update service">name
       <select id="optName" autocomplete="off"></select>
     </label>
@@ -182,11 +187,16 @@ tr.named td { background-color: var(--named-tint); }
       <input type="text" id="optVersion" maxlength="32" autocomplete="off" spellcheck="false" placeholder="159.0.4402.78">
     </label>
     <button type="button" id="copyUrl" class="tb" size-="small" variant-="background0" title="Copy the address">copy address</button>
+    <button type="button" id="copyMark" class="tb paste-only" size-="small" variant-="background0" title="Copy the bookmark that lets this page ask the service itself">copy bookmark</button>
   </section>
   <p id="address" class="address"></p>
   <p id="urlStatus" class="status" role="status" aria-live="polite"></p>
+  <div id="markBox" class="mark paste-only" hidden>
+    <p class="how">Make a new bookmark and paste the line below as its address. Press open here, then press the bookmark in the tab that opens. The tab turns into this page, asks the service itself and shows the result with no paste.</p>
+    <p id="markText"></p>
+  </div>
 
-  <section class="pane" id="paneAnswer" box-="square" shear-="both" aria-label="Answer of the service">
+  <section class="pane paste-only" id="paneAnswer" box-="square" shear-="both" aria-label="Answer of the service">
     <div class="cap">
       <h2 class="cap-text">answer</h2>
       <span class="cap-group">
@@ -201,9 +211,7 @@ tr.named td { background-color: var(--named-tint); }
 
   <section id="result" class="result" box-="square" shear-="top" aria-label="Decoded hashes" hidden>
     <div class="cap-line"><h2 id="resTitle" class="cap-text"></h2></div>
-    <p id="summary" class="summary"></p>
-    <div id="notes"></div>
-    <p id="status" class="status" role="status" aria-live="polite"></p>
+    <div id="notes" class="notes"></div>
     <div class="table-wrap">
       <table id="files" class="files" divide-="none">
         <thead>
@@ -216,6 +224,14 @@ tr.named td { background-color: var(--named-tint); }
         <tbody id="rows"></tbody>
       </table>
     </div>
+    <div class="outputs">
+      <button type="button" id="rawToggle" class="tb" size-="small" variant-="background0" title="Show or hide the answer as it came, indented for reading">show raw</button>
+      <button type="button" id="copyRaw" class="tb" size-="small" variant-="background0" title="Copy the answer as it came">copy raw</button>
+      <span id="summary" class="muted"></span>
+    </div>
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+    <pre id="raw" class="raw" hidden></pre>
+    <div class="gap"></div>
   </section>
   <template id="rowTpl"><tr><td class="file"></td><td class="num"></td><td class="hex"><span class="hx"></span><button type="button" class="tb" size-="small" variant-="background0" title="Copy this hash in hex">copy</button></td></tr></template>
 </div>
@@ -226,8 +242,9 @@ tr.named td { background-color: var(--named-tint); }
 var EH = (function () {
   'use strict';
 
-  // The file list of one version of one product at the Microsoft Edge update service. A plain GET answers with JSON.
-  var BASE = 'https://msedge.api.cdp.microsoft.com/api/v2/contents/Browser/namespaces/Default/names/';
+  // The Microsoft Edge update service. A plain GET of the file list of one version of one product answers with JSON.
+  var ORIGIN = 'https://msedge.api.cdp.microsoft.com';
+  var BASE = ORIGIN + '/api/v2/contents/Browser/namespaces/Default/names/';
   // The names the service answered on 2026-12-24.
   var NAMES = [
     'msedge-stable-win-x64', 'msedge-stable-win-x86', 'msedge-stable-win-arm64',
@@ -249,9 +266,9 @@ var EH = (function () {
 
   function count(n, one, many) { return fmt(n) + ' ' + (n === 1 ? one : many); }
 
-  // Finds the first Edge file name in a text: a bare name, a path, a process line or a whole event.
+  // Finds the first Edge file name in a text: a bare name, a path, a command line or a whole log event.
   // The name at the service follows from the product and the processor in the file name. The channel is taken as stable.
-  function readAlert(text) {
+  function findFile(text) {
     var m = FILE.exec(String(text)), name;
     if (!m) return null;
     name = (m[1] ? 'msedgeupdate' : 'msedge') + '-stable-win-' + m[2].toLowerCase();
@@ -262,6 +279,22 @@ var EH = (function () {
     if (!NAME.test(name)) return { error: 'name' };
     if (!VERSION.test(version)) return { error: 'version' };
     return { url: BASE + name + '/versions/' + version + '/files' };
+  }
+
+  // The name and the version in the path of a file list, for a tab of the service that already shows one.
+  function fromPath(path) {
+    var lead = BASE.slice(ORIGIN.length), m;
+    if (String(path).indexOf(lead) !== 0) return null;
+    m = /^([^\/]+)\/versions\/([^\/]+)\/files$/.exec(String(path).slice(lead.length));
+    if (!m || !NAME.test(m[1]) || !VERSION.test(m[2])) return null;
+    return { name: m[1], version: m[2] };
+  }
+
+  // The bookmark that loads a page into the tab it is pressed in. It is one expression and holds no statement.
+  // Pressed in a tab of the service, the page it loads has the service as its origin, so the browser lets it ask.
+  function bookmark(page) {
+    if (!/^https:\/\/[A-Za-z0-9.-]+(?::\d+)?\/[A-Za-z0-9._\/-]*$/.test(page)) return '';
+    return "javascript:void fetch('" + page + "').then(function(answer){return answer.text()}).then(function(page){document.open(),document.write(page),document.close()})";
   }
 
   // Standard Base64 to bytes. Any other character, a wrong length or padding in the wrong place gives null, never a guess.
@@ -337,7 +370,7 @@ var EH = (function () {
     return out;
   }
 
-  // Reads what was pasted: the whole answer of the service, or one Sha256 value alone.
+  // Reads an answer: the whole answer of the service, or one Sha256 value alone.
   function readAnswer(text) {
     var t = String(text).replace(/^\uFEFF/, '').trim(), bare, parsed, found = [], how = 'json', why = '';
     if (!t) return { kind: 'empty' };
@@ -358,19 +391,30 @@ var EH = (function () {
     return { kind: 'files', how: how, why: why, files: found.map(finish) };
   }
 
+  // The answer indented for reading, when it is JSON. Any other text comes back as it is.
+  function pretty(text) {
+    var t = String(text).replace(/^\uFEFF/, '');
+    try { return JSON.stringify(JSON.parse(t), null, 2); } catch (e) { return t; }
+  }
+
   return {
-    version: '1.0', BASE: BASE, NAMES: NAMES, fmt: fmt, count: count, readAlert: readAlert, address: address,
-    fromBase64: fromBase64, toHex: toHex, decodeHash: decodeHash, readAnswer: readAnswer
+    version: '1.1', ORIGIN: ORIGIN, BASE: BASE, NAMES: NAMES, fmt: fmt, count: count, findFile: findFile, address: address,
+    fromPath: fromPath, bookmark: bookmark, fromBase64: fromBase64, toHex: toHex, decodeHash: decodeHash, readAnswer: readAnswer, pretty: pretty
   };
 })();
 /* ENGINE-END */
 
-// The page. All pasted text reaches the screen through textContent and text nodes only.
+// The page. All text that is pasted or fetched reaches the screen through textContent and text nodes only.
 (function () {
   'use strict';
 
   // The version of the whole file is set here.
-  EH.version = '1.0';
+  EH.version = '1.1';
+
+  // Live: the page was loaded by its bookmark into a tab of the service. There the service is the origin of the page,
+  // so the browser lets the page ask it. Opened any other way the page asks nothing, and the answer is pasted in.
+  // The service sends no Access-Control-Allow-Origin header, so from any other origin a browser hands a page nothing of it.
+  var LIVE = location.origin === EH.ORIGIN;
 
   var WHY = {
     name: 'The name takes letters, digits, dots and hyphens, such as msedge-stable-win-x64.',
@@ -386,8 +430,9 @@ var EH = (function () {
   }
   function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
 
-  // alertRead: what was read from the text of the alert. cur: the decoded answer that is on the page.
-  var alertRead = null, cur = null, runs = 0;
+  // named: the file name found in the text of the first box. cur: the decoded answer that is on the page.
+  // asked: counts the questions put to the service, so an answer that comes late for an older one is dropped.
+  var named = null, cur = null, runs = 0, asked = 0;
 
   function showMessage(text) { var m = $('message'); m.textContent = text; m.hidden = !text; }
   function setStatus(id, text) { $(id).textContent = text; }
@@ -395,6 +440,8 @@ var EH = (function () {
   function versionValue() { return $('optVersion').value.trim(); }
   function whyNot(a) { return a.error === 'version' && !versionValue() ? 'Set the version to get the address.' : WHY[a.error]; }
   function errorText(e) { return e && e.message ? e.message : String(e); }
+  function capital(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+  function stamp() { return new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC'; }
 
   // The address under the command line. It is built again on every change of the name or the version.
   function showAddress() {
@@ -430,16 +477,16 @@ var EH = (function () {
   function drawError(e) { return 'The result could not be shown, so nothing is shown. The error was: ' + errorText(e); }
   function redraw() { if (!cur) return; try { render(); } catch (e) { failed(drawError(e)); } }
 
-  // The text of the alert sets the name and the version. Both can still be changed by hand after it.
-  function readAlertNow() {
-    var text = $('alertText').value, r = text.trim() ? EH.readAlert(text) : null;
-    alertRead = r;
-    if (!text.trim()) $('capAlert').textContent = 'Empty';
-    else if (!r) $('capAlert').textContent = 'No Edge file name in this text. Set the name and the version by hand';
+  // The text of the first box sets the name and the version. Both can still be changed by hand after it.
+  function findNow() {
+    var text = $('fileText').value, r = text.trim() ? EH.findFile(text) : null;
+    named = r;
+    if (!text.trim()) $('capFile').textContent = 'Empty';
+    else if (!r) $('capFile').textContent = 'No Edge file name in this text. Set the name and the version by hand';
     else {
       setName(r.name);
       $('optVersion').value = r.version;
-      $('capAlert').textContent = 'Read ' + r.file + ': name ' + r.name + ', version ' + r.version + (r.known ? '' : '. This name is not one of the tested ones');
+      $('capFile').textContent = 'Read ' + r.file + ': name ' + r.name + ', version ' + r.version + (r.known ? '' : '. This name is not one of the tested ones');
       setStatus('urlStatus', '');
     }
     showAddress();
@@ -463,31 +510,14 @@ var EH = (function () {
     } else older();
   }
 
-  // The page asks the service nothing itself. The service sends no Access-Control-Allow-Origin header, so a browser
-  // gives a page nothing of its answer. The address is opened in a tab of its own, as a link the person pressed.
-  function openNow() {
-    var a = showAddress(), link;
-    if (!a.url) { setStatus('urlStatus', whyNot(a)); return; }
-    link = document.createElement('a');
-    link.href = a.url;
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    $('answerText').focus();
-    $('answerText').select();
-    setStatus('urlStatus', 'Opened in a new tab. There: Ctrl+A, Ctrl+C, then close the tab. Here: Ctrl+V. An error 404 or an empty tab means the service has no such name or version.');
-  }
-
-  function isNamed(f) { return !!alertRead && !!f.file && f.file.toLowerCase() === alertRead.file.toLowerCase(); }
+  function isNamed(f) { return !!named && !!f.file && f.file.toLowerCase() === named.file.toLowerCase(); }
 
   function rowEl(f) {
-    var tr = $('rowTpl').content.firstElementChild.cloneNode(true), cell = tr.children, named = isNamed(f);
+    var tr = $('rowTpl').content.firstElementChild.cloneNode(true), cell = tr.children, mine = isNamed(f);
     var hx = cell[2].firstElementChild, button = cell[2].lastElementChild, label;
-    if (named) tr.className = 'named';
+    if (mine) tr.className = 'named';
     cell[0].appendChild(document.createTextNode(f.file || (cur.how === 'value' ? 'the value pasted' : 'no file name')));
-    if (named) cell[0].appendChild(el('span', 'why', 'the file in the alert'));
+    if (mine) cell[0].appendChild(el('span', 'why', 'the file named above'));
     cell[1].textContent = f.size === null ? '' : EH.fmt(f.size);
     if (f.error === 'not Base64') hx.textContent = 'not Base64: ' + f.b64;
     else if (f.error === 'length') hx.textContent = f.hex + ' is ' + EH.count(f.bytes, 'byte', 'bytes') + ', a SHA256 is 32';
@@ -502,38 +532,112 @@ var EH = (function () {
     return tr;
   }
 
+  // The answer as it came, indented for reading. It is shown only when asked for.
+  function showRaw(on) {
+    $('raw').hidden = !on;
+    $('rawToggle').textContent = on ? 'hide raw' : 'show raw';
+    $('raw').textContent = on && cur ? cur.pretty : '';
+  }
+
   function render() {
-    var files = cur.files, rows = $('rows'), notes = $('notes'), named = 0, bad = 0, i;
+    var files = cur.files, rows = $('rows'), notes = $('notes'), marked = 0, bad = 0, i;
     clear(rows);
     clear(notes);
     setStatus('status', '');
     for (i = 0; i < files.length; i++) {
-      if (isNamed(files[i])) named++;
+      if (isNamed(files[i])) marked++;
       if (files[i].error) bad++;
       rows.appendChild(rowEl(files[i]));
     }
     $('resTitle').textContent = cur.how === 'value' ? 'one value' : EH.count(files.length, 'file', 'files') + ' in the answer';
-    $('summary').textContent = 'Each Sha256 is decoded from Base64 to its 32 bytes and written as 64 hex characters, lowercase, with nothing between them.';
+    $('summary').textContent = 'sha256: Base64 decoded to its 32 bytes, written as 64 lowercase hex characters';
     if (cur.how === 'labels') notes.appendChild(el('p', 'note warn', 'The text is not whole JSON (' + cur.why + '), so the values were found by their labels.'));
     if (bad) notes.appendChild(el('p', 'note warn', EH.count(bad, 'value is', 'values are') + ' not a SHA256. See the yellow rows.'));
-    if (alertRead && cur.how !== 'value' && !named) notes.appendChild(el('p', 'note', 'The file in the alert, ' + alertRead.file + ', is not in this list.'));
+    if (named && cur.how !== 'value' && !marked) notes.appendChild(el('p', 'note', named.file + ', the file named above, is not in this list.'));
+    showRaw(!$('raw').hidden);
     $('result').hidden = false;
   }
 
-  function decodeNow() {
-    var cap = $('capAnswer'), r;
-    try { r = EH.readAnswer($('answerText').value); }
-    catch (e) { cap.textContent = 'Not read'; failed('The answer could not be read. The error was: ' + errorText(e)); return; }
-    if (r.kind === 'empty') { cap.textContent = 'Empty'; failed(''); return; }
-    if (r.kind === 'hex') { cap.textContent = 'A hash in hex'; failed('That is a SHA256 already in hex, 64 characters. The service gives the value in Base64, and Base64 is what this box decodes.'); return; }
-    if (r.kind === 'service') { cap.textContent = 'An error from the service'; failed('The service answered with an error: ' + r.message); return; }
-    if (r.kind === 'nothing') { cap.textContent = 'JSON with no Sha256 in it'; failed('This is JSON, but it holds no Sha256 value. The file list is at the address that ends in /files.'); return; }
-    if (r.kind === 'unread') { cap.textContent = 'Not read'; failed('This text is not JSON and holds no Sha256 value. Copy the whole answer from the tab: Ctrl+A, then Ctrl+C.'); return; }
+  // Reads an answer, pasted or fetched, puts the result on the page and gives back a few words on what it was.
+  function decodeText(text) {
+    var r;
+    try { r = EH.readAnswer(text); }
+    catch (e) { failed('The answer could not be read. The error was: ' + errorText(e)); return 'not read'; }
+    if (r.kind === 'empty') { failed(''); return 'empty'; }
+    if (r.kind === 'hex') { failed('That is a SHA256 already in hex, 64 characters. The service gives the value in Base64, and Base64 is what this box decodes.'); return 'a hash in hex'; }
+    if (r.kind === 'service') { failed('The service answered with an error: ' + r.message); return 'an error from the service'; }
+    if (r.kind === 'nothing') { failed('This is JSON, but it holds no Sha256 value. The file list is at the address that ends in /files.'); return 'JSON with no Sha256 in it'; }
+    if (r.kind === 'unread') {
+      failed(LIVE ? 'The answer is not JSON and holds no Sha256 value.' : 'This text is not JSON and holds no Sha256 value. Copy the whole answer from the tab: Ctrl+A, then Ctrl+C.');
+      return 'not read';
+    }
     cur = r;
+    cur.text = text;
+    cur.pretty = EH.pretty(text);
     showMessage('');
-    cap.textContent = r.how === 'value' ? 'One value' : EH.count(r.files.length, 'file', 'files') + (r.how === 'labels' ? ', read by their labels' : '');
-    try { render(); } catch (e) { cap.textContent = 'Not shown'; failed(drawError(e)); return; }
+    try { render(); } catch (e) { failed(drawError(e)); return 'not shown'; }
     $('result').dataset.run = String(++runs);
+    return r.how === 'value' ? 'one value' : EH.count(r.files.length, 'file', 'files') + (r.how === 'labels' ? ', read by their labels' : '');
+  }
+
+  function decodeNow() { $('capAnswer').textContent = capital(decodeText($('answerText').value)); }
+
+  // Not live: the address is opened in a tab of its own, as a link the person pressed. The file name rides along after
+  // a # sign, a part of an address that a browser keeps to itself and never sends, so the tab can mark that file.
+  function openNow() {
+    var a = showAddress(), link;
+    if (!a.url) { setStatus('urlStatus', whyNot(a)); return; }
+    link = document.createElement('a');
+    link.href = a.url + (named && EH.address(named.name, named.version).url === a.url ? '#' + named.file : '');
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    $('answerText').focus();
+    $('answerText').select();
+    setStatus('urlStatus', 'Opened in a new tab. With the bookmark: press it there. Without it: Ctrl+A and Ctrl+C there, close the tab, Ctrl+V here. An error 404 or an empty tab means the service has no such name or version.');
+  }
+
+  // Live: one GET of the address on the line above. No cookie goes with it and the browser keeps no copy of the answer.
+  function getNow() {
+    var a = showAddress(), mine = ++asked;
+    if (!a.url) { setStatus('urlStatus', whyNot(a)); return; }
+    setStatus('urlStatus', 'Asking the service.');
+    fetch(a.url, { credentials: 'omit', cache: 'no-store' }).then(function (answer) {
+      return answer.text().then(function (text) { return { status: answer.status, text: text }; });
+    }).then(function (got) {
+      if (mine !== asked) return;
+      history.replaceState(null, '', a.url);
+      if (got.status === 404 && !got.text.trim()) {
+        failed('HTTP 404. The service has no such name or version.');
+        setStatus('urlStatus', 'HTTP 404, read ' + stamp() + '.');
+        return;
+      }
+      setStatus('urlStatus', 'HTTP ' + got.status + ', ' + decodeText(got.text) + ', read ' + stamp() + '.');
+    }, function (e) {
+      if (mine !== asked) return;
+      failed('The service could not be asked. The error was: ' + errorText(e));
+      setStatus('urlStatus', '');
+    });
+  }
+
+  function go() { if (LIVE) getNow(); else openNow(); }
+
+  // A tab of the service that already shows a file list gives the name and the version in its address. The file name
+  // after the # sign is taken only when it leads to that same name and version.
+  function startLive() {
+    var at = EH.fromPath(location.pathname), hint = null;
+    document.body.className = 'live';
+    $('open').textContent = 'get';
+    $('open').title = 'Ask the service for the file list';
+    $('about').textContent = 'live in a tab of the service: it asks the service itself and saves nothing';
+    if (!at) return false;
+    setName(at.name);
+    $('optVersion').value = at.version;
+    try { hint = EH.findFile(decodeURIComponent(location.hash.slice(1))); } catch (e) { hint = null; }
+    if (hint && hint.name === at.name && hint.version === at.version) $('fileText').value = hint.file;
+    return true;
   }
 
   EH.NAMES.concat(['other']).forEach(function (n) {
@@ -544,8 +648,8 @@ var EH = (function () {
   });
   $('ver').textContent = EH.version;
 
-  $('alertText').addEventListener('input', readAlertNow);
-  $('clearAlert').addEventListener('click', function () { $('alertText').value = ''; readAlertNow(); $('alertText').focus(); });
+  $('fileText').addEventListener('input', findNow);
+  $('clearFile').addEventListener('click', function () { $('fileText').value = ''; findNow(); $('fileText').focus(); });
   $('optName').addEventListener('change', function () {
     $('otherWrap').hidden = $('optName').value !== 'other';
     setStatus('urlStatus', '');
@@ -554,20 +658,33 @@ var EH = (function () {
   });
   $('optOther').addEventListener('input', function () { setStatus('urlStatus', ''); showAddress(); });
   $('optVersion').addEventListener('input', function () { setStatus('urlStatus', ''); showAddress(); });
-  $('open').addEventListener('click', openNow);
+  $('open').addEventListener('click', go);
   $('copyUrl').addEventListener('click', function () {
     var a = showAddress();
     if (a.url) copy(a.url, 'The address', 'urlStatus', $('url'));
   });
+  $('copyMark').addEventListener('click', function () {
+    var mark = EH.bookmark(location.origin + location.pathname);
+    $('markBox').hidden = !mark;
+    $('markText').textContent = mark;
+    if (mark) copy(mark, 'The bookmark', 'urlStatus', $('markText'));
+    else setStatus('urlStatus', 'The bookmark needs this page opened from its web address, not from a file on disk.');
+  });
   $('answerText').addEventListener('input', decodeNow);
   $('clearAnswer').addEventListener('click', function () { $('answerText').value = ''; decodeNow(); $('answerText').focus(); });
+  $('rawToggle').addEventListener('click', function () { if (cur) showRaw($('raw').hidden); });
+  $('copyRaw').addEventListener('click', function () {
+    if (!cur) return;
+    showRaw(true);
+    copy(cur.text, 'The answer as it came', 'status', $('raw'));
+  });
   document.addEventListener('keydown', function (e) {
-    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); openNow(); }
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); go(); }
   });
 
   // A reload can bring back what was in the fields, so the page reads them once at the start.
-  readAlertNow();
-  decodeNow();
+  if (LIVE && startLive()) { findNow(); getNow(); }
+  else { findNow(); decodeNow(); }
 })();
 </script>
 </body>

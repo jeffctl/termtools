@@ -12,7 +12,7 @@ export const ERROR_400 = "{\"code\":4002,\"description\":\"Parameter is in inval
 // The answer of the same address without /files at its end. It holds no hash.
 export const CONTENT_ID = "{\"ContentId\":{\"Namespace\":\"Default\",\"Name\":\"msedge-stable-win-x64\",\"Version\":\"159.0.4402.78\"}}";
 
-// A process line of the kind an endpoint alert carries, and the same kind of text the way a log event writes it,
+// A process line with the file name in it, and the same kind of text the way a log event writes it,
 // with every backslash doubled. The folder name in braces is made up.
 export const PROCESS_LINE = "C:\\Program Files (x86)\\Microsoft\\EdgeUpdate\\Install\\{00000000-0000-0000-0000-000000000000}\\MicrosoftEdge_X64_159.0.4402.78.exe --verbose-logging --do-not-launch-msedge --system-level --channel=stable";
 export const EVENT_TEXT = "parent_process_name=\"MicrosoftEdgeUpdate.exe\", process=\"C:\\\\Program Files (x86)\\\\Microsoft\\\\EdgeUpdate\\\\Install\\\\{00000000-0000-0000-0000-000000000000}\\\\MicrosoftEdgeUpdateSetup_X86_1.3.331.7.exe /update /sessionid {00000000-0000-0000-0000-000000000000}\", process_name=\"MicrosoftEdgeUpdateSetup_X86_1.3.331.7.exe\"";

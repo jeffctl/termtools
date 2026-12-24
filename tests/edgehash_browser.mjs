@@ -22,12 +22,13 @@ fs.mkdirSync(SCRATCH, { recursive: true });
 
 const bytes = fs.readFileSync(HTML);
 const md5 = crypto.createHash("md5").update(bytes).digest("hex");
-const CSP = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
+const CSP = "default-src 'none'; connect-src https://msedge.api.cdp.microsoft.com; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
 const BASE = "https://msedge.api.cdp.microsoft.com/api/v2/contents/Browser/namespaces/Default/names/";
 const URL_X64 = BASE + "msedge-stable-win-x64/versions/159.0.4402.78/files";
 const URL_UPDATE = BASE + "msedgeupdate-stable-win-x86/versions/1.3.331.7/files";
 const X64 = ANSWERS["msedge-stable-win-x64 159.0.4402.78"], ARM = ANSWERS["msedge-stable-win-arm64 159.0.4402.78"], UPDATE = ANSWERS["msedgeupdate-stable-win-x86 1.3.331.7"];
-const SUMMARY = "Each Sha256 is decoded from Base64 to its 32 bytes and written as 64 hex characters, lowercase, with nothing between them.";
+const SUMMARY = "sha256: Base64 decoded to its 32 bytes, written as 64 lowercase hex characters";
+const FRAG = "#MicrosoftEdge_X64_159.0.4402.78.exe";
 
 const results = [], facts = {};
 let failed = 0;
@@ -123,20 +124,22 @@ try {
     check("opens: the policy tag is the one asked for", (await page.eval(`document.querySelector('meta[http-equiv="Content-Security-Policy"]').content`)) === CSP);
     const names = await page.eval(`[...document.getElementById("optName").options].map((o) => o.value)`);
     check("opens: the name list holds the seven names and other, with Edge on x64 chosen", names.length === 8 && names[0] === "msedge-stable-win-x64" && names[7] === "other" && (await page.eval(value("optName"))) === "msedge-stable-win-x64", J(names));
-    check("opens: the cursor is in the box for the text of the alert", (await page.eval("document.activeElement.id")) === "alertText");
+    check("opens: the cursor is in the first box, the one for the file name", (await page.eval("document.activeElement.id")) === "fileText");
     check("opens: with no version there is no address, the line says what is missing and Open is off",
       (await page.eval(text("address"))) === "Set the version to get the address." && (await page.eval(`document.getElementById("open").disabled && document.getElementById("copyUrl").disabled`)) === true, await page.eval(text("address")));
-    check("opens: no result and no message are shown", !(await page.eval(vis("result"))) && !(await page.eval(vis("message"))) && (await page.eval(text("capAlert"))) === "Empty" && (await page.eval(text("capAnswer"))) === "Empty");
+    check("opens: opened from disk the page is not live. It shows Open, the answer box and Copy bookmark",
+      (await page.eval(`document.body.classList.contains("live")`)) === false && (await page.eval(text("open"))) === "open" && (await page.eval(`getComputedStyle(document.getElementById("paneAnswer")).display !== "none" && getComputedStyle(document.getElementById("copyMark")).display !== "none"`)) === true);
+    check("opens: no result and no message are shown", !(await page.eval(vis("result"))) && !(await page.eval(vis("message"))) && (await page.eval(text("capFile"))) === "Empty" && (await page.eval(text("capAnswer"))) === "Empty");
     facts.font = await page.eval(`(() => { const want = getComputedStyle(document.body).fontFamily.split(",").map((s) => s.trim().replace(/^"|"$/g, "")); return want.find((f) => document.fonts.check("15px " + JSON.stringify(f))) || "none of the list"; })()`);
   }
 
-  // ---- 2. the text of the alert sets the name and the version
+  // ---- 2. the text of the first box sets the name and the version
   {
-    await setText(page, "alertText", PROCESS_LINE);
-    check("alert: a process line sets the name and the version", (await page.eval(value("optName"))) === "msedge-stable-win-x64" && (await page.eval(value("optVersion"))) === "159.0.4402.78", (await page.eval(value("optName"))) + " " + (await page.eval(value("optVersion"))));
-    check("alert: the caption under the box says what was read", (await page.eval(text("capAlert"))) === "Read MicrosoftEdge_X64_159.0.4402.78.exe: name msedge-stable-win-x64, version 159.0.4402.78", await page.eval(text("capAlert")));
-    check("alert: the address line shows the address of the file list", (await page.eval(text("url"))) === URL_X64 && (await page.eval(text("address"))) === "address " + URL_X64, await page.eval(text("address")));
-    check("alert: Open and Copy address are on", (await page.eval(`!document.getElementById("open").disabled && !document.getElementById("copyUrl").disabled`)) === true);
+    await setText(page, "fileText", PROCESS_LINE);
+    check("file name: a process line sets the name and the version", (await page.eval(value("optName"))) === "msedge-stable-win-x64" && (await page.eval(value("optVersion"))) === "159.0.4402.78", (await page.eval(value("optName"))) + " " + (await page.eval(value("optVersion"))));
+    check("file name: the caption under the box says what was read", (await page.eval(text("capFile"))) === "Read MicrosoftEdge_X64_159.0.4402.78.exe: name msedge-stable-win-x64, version 159.0.4402.78", await page.eval(text("capFile")));
+    check("file name: the address line shows the address of the file list", (await page.eval(text("url"))) === URL_X64 && (await page.eval(text("address"))) === "address " + URL_X64, await page.eval(text("address")));
+    check("file name: Open and Copy address are on", (await page.eval(`!document.getElementById("open").disabled && !document.getElementById("copyUrl").disabled`)) === true);
   }
 
   // ---- 3. the address can be copied
@@ -163,17 +166,26 @@ try {
     await page.click(`document.getElementById("open")`);
     let tabs = await newTabs(b, before, seen);
     const links = await page.eval("window.__links");
-    check("open: one new tab, sent to the address on the address line", tabs.count === 1 && tabs.urls.includes(URL_X64), J(tabs));
-    check("open: the link is opened in a tab of its own with no way back to this page and no referrer", links.length === 1 && links[0].href === URL_X64 && links[0].target === "_blank" && links[0].rel === "noopener noreferrer", J(links));
+    check("open: one new tab, sent to the address on the address line with the file name after a # sign", tabs.count === 1 && tabs.urls.includes(URL_X64 + FRAG), J(tabs));
+    check("open: the link is opened in a tab of its own with no way back to this page and no referrer", links.length === 1 && links[0].href === URL_X64 + FRAG && links[0].target === "_blank" && links[0].rel === "noopener noreferrer", J(links));
     check("open: the link is gone from the page after it is pressed", (await page.eval(`document.querySelectorAll("a").length`)) === 0);
     check("open: the cursor waits in the answer box, and the line under the address says what to do next",
-      (await page.eval("document.activeElement.id")) === "answerText" && (await page.eval(text("urlStatus"))).startsWith("Opened in a new tab. There: Ctrl+A, Ctrl+C, then close the tab. Here: Ctrl+V."), await page.eval(text("urlStatus")));
+      (await page.eval("document.activeElement.id")) === "answerText" && (await page.eval(text("urlStatus"))).startsWith("Opened in a new tab. With the bookmark: press it there. Without it: Ctrl+A and Ctrl+C there, close the tab, Ctrl+V here."), await page.eval(text("urlStatus")));
     before = new Set((await pagesNow(b)).map((t) => t.id));
     await page.send("Page.bringToFront");
     await page.eval(`document.getElementById("optVersion").focus()`);
     await page.key("Enter", "Enter", 13, 2);
     tabs = await newTabs(b, before, seen);
-    check("open: Ctrl+Enter opens the same address", tabs.count === 1 && tabs.urls.includes(URL_X64) && (await page.eval("window.__links.length")) === 2, J(tabs));
+    check("open: Ctrl+Enter opens the same address", tabs.count === 1 && tabs.urls.includes(URL_X64 + FRAG) && (await page.eval("window.__links.length")) === 2, J(tabs));
+    await page.send("Page.bringToFront");
+    await setText(page, "optVersion", "159.0.4402.70");
+    before = new Set((await pagesNow(b)).map((t) => t.id));
+    await page.click(`document.getElementById("open")`);
+    tabs = await newTabs(b, before, seen);
+    const other = BASE + "msedge-stable-win-x64/versions/159.0.4402.70/files";
+    check("open: with the version changed by hand, the file name no longer fits the address and is left off", tabs.count === 1 && tabs.urls.includes(other) && !tabs.urls.some((u) => u.includes("#")) && (await page.eval("window.__links[2].href")) === other, J(tabs));
+    await page.send("Page.bringToFront");
+    await setText(page, "optVersion", "159.0.4402.78");
     await page.send("Page.bringToFront");
   }
 
@@ -186,11 +198,21 @@ try {
     check("answer: every hash is 64 lowercase hex characters with nothing else in the cell", rows.every((r) => /^[0-9a-f]{64}$/.test(r.hex) && !r.bad && r.button));
     const k = rows.find((r) => r.file === KNOWN[0].file);
     check("answer: the Edge installer shows the hash written out in the fixture", !!k && k.hex === KNOWN[0].hex && k.bytes === "287,353,680", k ? k.hex : "row not found");
-    check("answer: the file of the alert, and no other, is marked", rows.filter((r) => r.named).length === 1 && !!k && k.named && k.why === "the file in the alert", J(rows.filter((r) => r.named).map((r) => r.file)));
+    check("answer: the named file, and no other, is marked", rows.filter((r) => r.named).length === 1 && !!k && k.named && k.why === "the file named above", J(rows.filter((r) => r.named).map((r) => r.file)));
     check("answer: the title, the caption and the line on how the hash is written",
       (await page.eval(text("resTitle"))) === "7 files in the answer" && (await page.eval(text("capAnswer"))) === "7 files" && (await page.eval(text("summary"))) === SUMMARY && (await page.eval(text("notes"))) === "",
       (await page.eval(text("resTitle"))) + " | " + (await page.eval(text("capAnswer"))));
     check("answer: the box still holds the answer as it was pasted, character for character", (await page.eval(value("answerText"))) === X64);
+    const rawHidden = await page.eval(`document.getElementById("raw").hidden`);
+    await page.click(`document.getElementById("rawToggle")`);
+    check("raw: hidden until asked for. Show raw gives the answer indented, the same data as it came",
+      rawHidden === true && (await page.eval(`document.getElementById("raw").hidden`)) === false && (await page.eval(text("raw"))) === JSON.stringify(JSON.parse(X64), null, 2) && (await page.eval(text("rawToggle"))) === "hide raw", J((await page.eval(text("raw"))).slice(0, 40)));
+    await page.click(`document.getElementById("copyRaw")`);
+    await page.waitFor(`window.__clip.texts.length === 1`, 5000, "the raw answer on the clipboard");
+    check("raw: Copy raw gives the answer character for character as it was pasted", same(await page.eval("window.__clip.texts"), [X64]) && (await page.eval(text("status"))) === `The answer as it came copied to the clipboard, ${commas(X64.length)} characters.`, await page.eval(text("status")));
+    await page.click(`document.getElementById("rawToggle")`);
+    check("raw: Hide raw takes it off the page again", (await page.eval(`document.getElementById("raw").hidden`)) === true && (await page.eval(text("raw"))) === "" && (await page.eval(text("rawToggle"))) === "show raw");
+    await page.eval(`window.__clip.texts = []`);
     const at = rows.findIndex((r) => r.file === KNOWN[0].file);
     await page.click(`document.querySelectorAll("#rows tr")[${at}].querySelector("button")`);
     await page.waitFor(`document.getElementById("status").textContent !== ""`, 5000, "the status after Copy on a row");
@@ -216,12 +238,19 @@ try {
       const lh = parseFloat(getComputedStyle(document.body).lineHeight);
       return { inner: window.innerWidth, scroll: document.documentElement.scrollWidth, wide: wide.slice(0, 5), lh,
         hexLines: [...document.querySelectorAll("#rows td.hex .hx")].map((td) => { const r = document.createRange(); r.selectNodeContents(td); return new Set([...r.getClientRects()].map((q) => Math.round(q.top))).size; }),
-        alertScroll: document.getElementById("alertText").scrollWidth - document.getElementById("alertText").clientWidth,
+        fileScroll: document.getElementById("fileText").scrollWidth - document.getElementById("fileText").clientWidth,
         answerScroll: document.getElementById("answerText").scrollWidth - document.getElementById("answerText").clientWidth,
         url: document.getElementById("url").getBoundingClientRect().right };
     })()`);
     check(`layout at ${width}: the page does not scroll sideways and nothing reaches past the window`, m.scroll <= m.inner && m.wide.length === 0 && m.url <= m.inner, J(m));
-    check(`layout at ${width}: the two boxes wrap their text and do not scroll sideways`, m.alertScroll <= 0 && m.answerScroll <= 0, `${m.alertScroll} ${m.answerScroll}`);
+    check(`layout at ${width}: the two boxes wrap their text and do not scroll sideways`, m.fileScroll <= 0 && m.answerScroll <= 0, `${m.fileScroll} ${m.answerScroll}`);
+    const gaps = await page.eval(`(() => {
+      const box = (e) => (typeof e === "string" ? document.getElementById(e) : e).getBoundingClientRect(), lh = parseFloat(getComputedStyle(document.body).lineHeight), cmd = box(document.querySelector(".cmdline"));
+      return { lh, top: box("paneFile").top - box(document.querySelector(".topline")).bottom, command: cmd.top - box("paneFile").bottom, address: box("address").top - cmd.bottom,
+        answer: box("paneAnswer").top - box("urlStatus").bottom, result: box("result").top - box("paneAnswer").bottom, row: box(document.querySelector("#rows tr:nth-child(2)")).height };
+    })()`);
+    check(`layout at ${width}: an empty line stands between the parts, and a row of the table is taller than its text`,
+      ["top", "command", "address", "answer", "result"].every((k) => gaps[k] >= gaps.lh - 1) && gaps.row >= gaps.lh * 1.4, J(gaps));
     if (width >= 1366) check(`layout at ${width}: each hash stands on one line`, m.hexLines.length === 7 && m.hexLines.every((n) => n === 1), J(m.hexLines));
     facts["shot" + width] = await fullShot(page, path.join(SCRATCH, `edgehash_${width}.png`));
   }
@@ -229,8 +258,8 @@ try {
 
   // ---- 7. the keyboard
   {
-    const ORDER = ["alertText", "open", "optName", "optVersion", "copyUrl", "clearAnswer", "answerText"];
-    await page.eval(`document.getElementById("clearAlert").focus()`);
+    const ORDER = ["fileText", "open", "optName", "optVersion", "copyUrl", "copyMark", "clearAnswer", "answerText"];
+    await page.eval(`document.getElementById("clearFile").focus()`);
     const walk = [];
     for (const id of ORDER) {
       await page.key("Tab", "Tab", 9);
@@ -244,28 +273,28 @@ try {
 
   // ---- 8. the updater of the day before, from an event with doubled backslashes
   {
-    await setText(page, "alertText", EVENT_TEXT);
+    await setText(page, "fileText", EVENT_TEXT);
     check("updater: the event sets the name and the version, and the address is the one of its file list",
       (await page.eval(value("optName"))) === "msedgeupdate-stable-win-x86" && (await page.eval(value("optVersion"))) === "1.3.331.7" && (await page.eval(text("url"))) === URL_UPDATE, await page.eval(text("address")));
-    check("updater: the answer still on the page is for another file, and a note says the file of the alert is not in it",
-      (await page.eval(READ_ROWS)).every((r) => !r.named) && (await page.eval(text("notes"))) === "The file in the alert, MicrosoftEdgeUpdateSetup_X86_1.3.331.7.exe, is not in this list.", await page.eval(text("notes")));
+    check("updater: the answer still on the page is for another file, and a note says the named file is not in it",
+      (await page.eval(READ_ROWS)).every((r) => !r.named) && (await page.eval(text("notes"))) === "MicrosoftEdgeUpdateSetup_X86_1.3.331.7.exe, the file named above, is not in this list.", await page.eval(text("notes")));
     await setText(page, "answerText", UPDATE);
     const rows = await page.eval(READ_ROWS);
     check("updater: one row, marked, with the hash written out in the fixture", rows.length === 1 && rows[0].named && rows[0].file === KNOWN[1].file && rows[0].hex === KNOWN[1].hex && rows[0].bytes === "1,995,656" && (await page.eval(text("resTitle"))) === "1 file in the answer" && (await page.eval(text("notes"))) === "", J(rows));
   }
 
-  // ---- 9. a list where the file of the alert is not the first
+  // ---- 9. a list where the named file is not the first
   {
-    await setText(page, "alertText", "MicrosoftEdge_ARM64_159.0.4402.78.exe");
+    await setText(page, "fileText", "MicrosoftEdge_ARM64_159.0.4402.78.exe");
     await setText(page, "answerText", ARM);
     const rows = await page.eval(READ_ROWS), w = want(ARM), at = w.findIndex((r) => r.file === "MicrosoftEdge_ARM64_159.0.4402.78.exe");
-    check("arm64: 11 rows as node decodes them, and the one marked row is the file of the alert, not the first row",
+    check("arm64: 11 rows as node decodes them, and the one marked row is the named file, not the first row",
       same(plain(rows), w) && at > 0 && rows.filter((r) => r.named).length === 1 && rows[at].named && (await page.eval(value("optName"))) === "msedge-stable-win-arm64", `marked ${J(rows.map((r, i) => r.named ? i : -1).filter((i) => i >= 0))}, the file is row ${at}`);
   }
 
-  // ---- 10. other things that get pasted, with no text from the alert on the page
+  // ---- 10. other things that get pasted, with the first box empty
   {
-    await setText(page, "alertText", "");
+    await setText(page, "fileText", "");
     await setText(page, "answerText", KNOWN[0].b64);
     let rows = await page.eval(READ_ROWS);
     check("one value: a Sha256 pasted alone is decoded", rows.length === 1 && rows[0].hex === KNOWN[0].hex && rows[0].file === "the value pasted" && rows[0].bytes === "" && (await page.eval(text("resTitle"))) === "one value" && (await page.eval(text("capAnswer"))) === "One value", J(rows));
@@ -306,14 +335,19 @@ try {
     }
   }
 
-  // ---- 11. the name and the version set by hand, and the two clear buttons
+  // ---- 11. the name and the version set by hand, the two clear buttons, and the bookmark from a page on disk
   {
-    await setText(page, "alertText", "MicrosoftEdge_ARM64_159.0.4402.78.exe");
-    await page.click(`document.getElementById("clearAlert")`);
-    check("clear: the alert box is emptied and keeps the cursor, and the name and the version stay as they were",
-      (await page.eval(value("alertText"))) === "" && (await page.eval(text("capAlert"))) === "Empty" && (await page.eval("document.activeElement.id")) === "alertText" && (await page.eval(value("optVersion"))) === "159.0.4402.78" && (await page.eval(value("optName"))) === "msedge-stable-win-arm64");
+    await page.eval(`window.__clip.texts = []`);
+    await page.click(`document.getElementById("copyMark")`);
+    await sleep(200);
+    check("bookmark: opened from a file on disk, the page says the bookmark needs its web address and hands none out",
+      (await page.eval(text("urlStatus"))) === "The bookmark needs this page opened from its web address, not from a file on disk." && (await page.eval(`document.getElementById("markBox").hidden`)) === true && (await page.eval("window.__clip.texts.length")) === 0, await page.eval(text("urlStatus")));
+    await setText(page, "fileText", "MicrosoftEdge_ARM64_159.0.4402.78.exe");
+    await page.click(`document.getElementById("clearFile")`);
+    check("clear: the first box is emptied and keeps the cursor, and the name and the version stay as they were",
+      (await page.eval(value("fileText"))) === "" && (await page.eval(text("capFile"))) === "Empty" && (await page.eval("document.activeElement.id")) === "fileText" && (await page.eval(value("optVersion"))) === "159.0.4402.78" && (await page.eval(value("optName"))) === "msedge-stable-win-arm64");
     await setText(page, "answerText", X64);
-    check("clear: with no text from the alert, no row is marked and no note is shown", (await page.eval(READ_ROWS)).every((r) => !r.named) && (await page.eval(text("notes"))) === "");
+    check("clear: with the first box empty, no row is marked and no note is shown", (await page.eval(READ_ROWS)).every((r) => !r.named) && (await page.eval(text("notes"))) === "");
     await page.click(`document.getElementById("clearAnswer")`);
     check("clear: the answer box is emptied and the result is gone", (await page.eval(value("answerText"))) === "" && !(await page.eval(vis("result"))) && !(await page.eval(vis("message"))) && (await page.eval(text("capAnswer"))) === "Empty" && (await page.eval("document.activeElement.id")) === "answerText");
 
@@ -335,14 +369,14 @@ try {
     await setText(page, "optVersion", "160.0.1");
     check("by hand: a version of three numbers gives no address and the line says what a version is",
       (await page.eval(text("address"))) === "The version is four numbers with dots between them, such as 159.0.4402.78." && (await page.eval(`document.getElementById("open").disabled`)) === true, await page.eval(text("address")));
-    await setText(page, "alertText", "MicrosoftEdgeUpdateSetup_X64_1.3.331.7.exe");
+    await setText(page, "fileText", "MicrosoftEdgeUpdateSetup_X64_1.3.331.7.exe");
     check("by hand: a file name that leads to a name outside the list fills the other field and says the name was not tested",
-      (await page.eval(value("optName"))) === "other" && (await page.eval(value("optOther"))) === "msedgeupdate-stable-win-x64" && (await page.eval(text("capAlert"))).endsWith("This name is not one of the tested ones") && (await page.eval(text("url"))) === BASE + "msedgeupdate-stable-win-x64/versions/1.3.331.7/files", await page.eval(text("capAlert")));
-    await setText(page, "alertText", PROCESS_LINE);
+      (await page.eval(value("optName"))) === "other" && (await page.eval(value("optOther"))) === "msedgeupdate-stable-win-x64" && (await page.eval(text("capFile"))).endsWith("This name is not one of the tested ones") && (await page.eval(text("url"))) === BASE + "msedgeupdate-stable-win-x64/versions/1.3.331.7/files", await page.eval(text("capFile")));
+    await setText(page, "fileText", PROCESS_LINE);
     check("by hand: a file name that leads to a name in the list hides the other field again", (await page.eval(value("optName"))) === "msedge-stable-win-x64" && !(await page.eval(vis("otherWrap"))) && (await page.eval(text("url"))) === URL_X64);
-    await setText(page, "alertText", "nothing here names a file");
+    await setText(page, "fileText", "nothing here names a file");
     check("by hand: text with no Edge file name says so and leaves the name and the version alone",
-      (await page.eval(text("capAlert"))) === "No Edge file name in this text. Set the name and the version by hand" && (await page.eval(text("url"))) === URL_X64, await page.eval(text("capAlert")));
+      (await page.eval(text("capFile"))) === "No Edge file name in this text. Set the name and the version by hand" && (await page.eval(text("url"))) === URL_X64, await page.eval(text("capFile")));
   }
 
   // ---- 12. what the page did on its own
